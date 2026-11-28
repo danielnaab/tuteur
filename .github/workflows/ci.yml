@@ -24,6 +24,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
+          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
       # bash -n and shellcheck
       - run: nix flake check --print-build-logs
 
@@ -36,6 +39,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
+          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
       # the docs check, knowledge-base-kit from dev/flake.nix's input; from the checkout as a git flake
       - run: nix flake check ./dev --print-build-logs
 
@@ -49,6 +55,9 @@ jobs:
           persist-credentials: false
           submodules: recursive
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
+          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
       # flake.lock committed, the pattern at a release tag, tuteur's workflows current, the flake evaluates
       - run: nix run .#tuteur -- ci check
 
@@ -61,5 +70,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
+          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
       # the end-to-end test, every section
       - run: bash tests/run.sh
