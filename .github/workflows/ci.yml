@@ -69,6 +69,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # the fromgraft section reads graft's commits in this clone's history
+          fetch-depth: 0
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
           # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
