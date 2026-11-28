@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.3.1 - 2026-11-28
+
+A patch: the weekly upgrade takes it by itself.
+
+- **`tuteur release verify TAG [--json]`**, in a provider's own checkout: whether the release tag is annotated and
+  signed by a key in an ssh allowed signers file (`--signers FILE`, else the release branch's
+  `.forgejo/allowed_signers`; never the tag's own commit's), and by which principal and class; whether the release
+  branch (`--branch NAME`, default `main`) contains it; whether each remote has the same tag object; and the NAR
+  hashes of its `git archive`, with and without the export rules, as `check` computes them for pins. Each fact is
+  `pass`, `fail` or `unknown`, with a reason. Exit 0 when all pass, 1 when one fails, 3 when none fails and one is
+  unknown (a remote that can't be read, no signers file), 2 for a usage error
+  ([release verify](docs/reference/commands.md#release-verify)).
+- **release/1**, the contract of `release verify --json`, for grove and other readers: [contracts/release-1.md](contracts/release-1.md),
+  its schema and fixtures.
+- `ci signers` verifies a tag through the same code (`tag_signer` in `lib/common.sh`); its output is unchanged.
+- **Tests:** `release` (a signed, pushed release; another signers file; an unknown key, unsigned and lightweight
+  tags, a tag off `main`, not pushed, or re-signed on the mirror; a mirror that can't be read; no signers file;
+  the NAR hashes against Nix's own `git+file:` fetch), and release/1's schema and fixtures in `contracts`.
+- The guides, references and template pin tuteur v0.3.1.
+
 ## v0.3.0 - 2026-11-27
 
 A breaking version: graft's names are dropped, and the weekly upgrade branch is `patterns/upgrade`. The weekly

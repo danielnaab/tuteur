@@ -11,7 +11,7 @@ instead of `git verify-tag`, `git ls-remote` and a hand-run `nix flake prefetch`
 | | |
 |---|---|
 | Version | 1: the `version` of `tuteur release verify --json` |
-| Producer | tuteur, from 0.4.0 |
+| Producer | tuteur, from 0.3.1 |
 | Reader | grove; any program that records or gates releases |
 | Owner | tuteur |
 | Schema | [release-1.schema.json](release-1.schema.json) (JSON Schema 2020-12) |
