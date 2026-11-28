@@ -110,7 +110,7 @@ Compared with the other ways:
 Nix 2.27 or later, with flakes. In a git repository:
 
 ```
-nix flake init -t github:danielnaab/tuteur/v0.3.0
+nix flake init -t github:danielnaab/tuteur/v0.3.1
 ```
 
 It writes tuteur's CI workflows and this `flake.nix`:
@@ -118,7 +118,7 @@ It writes tuteur's CI workflows and this `flake.nix`:
 ```nix
 {
   inputs.self.submodules = true;
-  inputs.tuteur.url = "github:danielnaab/tuteur/v0.3.0";
+  inputs.tuteur.url = "github:danielnaab/tuteur/v0.3.1";
   # Where agents or kit commands run under pot, take pot too (mkFlake then builds pot-kits):
   #   inputs.pot.url = "github:danielnaab/pot/v0.3.0";
   outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };
@@ -177,7 +177,7 @@ and [Ship and take a breaking change](docs/guides/incompatible-change.md).
 | Anyone: run an agent or a command in a sandbox | [pot](https://github.com/danielnaab/pot), its own repository |
 | Look up a command, flag, `mkFlake` argument or error | [Commands](docs/reference/commands.md) |
 | Look up a file tuteur reads or writes, or the `pattern.nix` contract | [Files](docs/reference/files.md) |
-| Look up a format that tuteur shares with other programs | [provider/3](docs/reference/provider.md), [status/1](contracts/status-1.md), and pot's: [pot's contracts](https://github.com/danielnaab/pot/blob/v0.1.0/contracts/README.md) |
+| Look up a format that tuteur shares with other programs | [provider/3](docs/reference/provider.md), [status/1](contracts/status-1.md), [release/1](contracts/release-1.md), and pot's: [pot's contracts](https://github.com/danielnaab/pot/blob/v0.1.0/contracts/README.md) |
 | Know how Nix sees a pattern | [Nix behaviours](docs/reference/nix-behaviours.md) |
 | Know why tuteur is this small | [Decisions](docs/decisions.md) |
 | Change tuteur itself | [Development](docs/development.md) |

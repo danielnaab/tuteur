@@ -58,7 +58,7 @@ under `… while evaluating .patterns/NAME/pattern.nix (tuteur calls it for the 
 
 One failure Nix cannot contain: a `pattern.nix` that does not **parse** breaks every output of the flake,
 `apps.<system>.tuteur` too. Run tuteur from outside to see it and move the pattern back:
-`nix run github:danielnaab/tuteur/v0.3.0 -- check -C .` names it
+`nix run github:danielnaab/tuteur/v0.3.1 -- check -C .` names it
 ([`tuteur check` fails](../guides/check-fails.md)).
 
 ### Evaluation errors
@@ -113,14 +113,14 @@ Run it as `nix run .#tuteur COMMAND` (graft's app name, `nix run .#graft`, is go
 the repository's top.
 
 Every command except `sync` also runs from tuteur's own flake, against any checkout:
-`nix run github:danielnaab/tuteur/v0.3.0 -- COMMAND -C REPO`. tuteur then reads the repository as data, and
+`nix run github:danielnaab/tuteur/v0.3.1 -- COMMAND -C REPO`. tuteur then reads the repository as data, and
 never evaluates its flake outputs.
 
 `nix run .#tuteur` evaluates the repository's flake first, and for a git flake with
 `inputs.self.submodules = true` Nix fetches **every** submodule of the repository (not only the patterns) at
 its gitlink, from its URL, while the tree is clean. A gitlink at a commit the provider's remote lacks (an
 unpushed fix) then stops `nix run .#tuteur` before tuteur runs (`Cannot find Git revision …`). Use
-`nix run github:danielnaab/tuteur/v0.3.0 -- COMMAND -C .` in that state.
+`nix run github:danielnaab/tuteur/v0.3.1 -- COMMAND -C .` in that state.
 
 In zsh with `extendedglob` set, `#` is a glob character, so a flake reference that holds one fails with
 `zsh: no matches found`. Quote it: `'.#tuteur'`, `'path:DIR#tuteur'`. The docs quote every `path:` form, and
@@ -149,6 +149,7 @@ Every command first refuses a README that carries graft's marker,
 | `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. |
 | `migrate [-C REPO] [--base REF] [--no-check] [--json]` | Prints a migration brief for an upgraded branch. |
 | `ci check\|upgrade\|pr\|signers` | The steps of tuteur's workflows. See [CI](#ci). |
+| `release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` | In a provider's own checkout: whether release tag `TAG` is signed by a key in the signers file, on the release branch and on each remote, and the NAR hash of its `git archive`. Changes nothing. `--json` prints [release/1](../../contracts/release-1.md). See [release verify](#release-verify). |
 | `help` | Prints the usage, one line per command. |
 
 There is no `remove`: `git rm .patterns/NAME` removes a pattern, and git edits `.gitmodules`. There is no
@@ -230,7 +231,7 @@ The marker README's commands name this flake's run command: `nix run .#tuteur` f
 | Every pattern is clean: no modified or staged tracked file (untracked files do not count) | `tuteur: uncommitted edits in .patterns/pa: docs/status.md (Nix builds ignore them while the rest of the tree is clean)`; the end is `(tuteur try is on: Nix builds use them)` while try is on, and `(a path: flake's builds use them)` for a flake in a subdirectory |
 | Every pattern is checked out at its gitlink | `tuteur: .patterns/pa is checked out at e3f04b8 but the repository records 9147b3c: git add .patterns/pa to record it, or git submodule update --recursive -- .patterns/pa to go back` |
 | Every pattern's own submodules are filled | `tuteur: .patterns/nest's own submodules are empty (.patterns/docs): git -C .patterns/nest submodule update --init --recursive (or tuteur sync); Nix fails on them while the repo's tree has a modified file` |
-| Every `pattern.nix` (or `tuteur.nix`) parses | `tuteur: .patterns/x/pattern.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/x), or from outside: nix run github:danielnaab/tuteur/v0.3.0 -- upgrade -C . x@TAG` |
+| Every `pattern.nix` (or `tuteur.nix`) parses | `tuteur: .patterns/x/pattern.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/x), or from outside: nix run github:danielnaab/tuteur/v0.3.1 -- upgrade -C . x@TAG` |
 | No filled pattern has only graft's `graft.nix` (not `--committed`) | `tuteur: .patterns/ol/graft.nix is graft v2's provider file, which tuteur 0.3.0 no longer reads (it reads pattern.nix, then tuteur.nix): take a release of ol that ships pattern.nix (ask its maintainers), or stay on tuteur 0.2.x until there is one` |
 | Every gitlink is a version tag's commit | `tuteur: .patterns/pa at ec99ed1 is not a release tag of URL (nearest: v1.0.0-1-gec99ed1): release it, then tuteur upgrade pa@TAG (or tuteur upgrade pa, the newest release of its major)` (`nearest` only for a filled pattern) |
 | … and that tag is upstream | `tuteur: .patterns/pa: tag v1.0.1 exists locally but not at URL: push it (git -C .patterns/pa push origin v1.0.1)` |
@@ -371,7 +372,7 @@ While the marker exists, `check` (and `check --committed`, so `ci check`) fails 
 and `sync` adds a note. `git stash` in the repository fails while `.tuteur-try` is marked
 (`error: Entry '.tuteur-try' not uptodate. Cannot merge.`), and so do `git pull --autostash` and
 `git rebase --autostash`: run `tuteur try --stop` first. `try` reads no flake output, so
-`nix run github:danielnaab/tuteur/v0.3.0 -- try -C .` works while the repository's flake cannot evaluate, or
+`nix run github:danielnaab/tuteur/v0.3.1 -- try -C .` works while the repository's flake cannot evaluate, or
 Nix cannot fetch a pattern's gitlink (an unpushed commit).
 
 ### outdated
@@ -460,6 +461,36 @@ the patterns folder and tuteur's workflows, that name a renamed or deleted `<dir
 the first of `origin/main`, `origin/master`, `main`, `master`; `--base REF` names another. Exits 0 when it
 prints a brief, also when checks fail.
 
+### release verify
+
+`release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` checks one release of the repository it
+runs in (a provider's checkout, not a consumer's). Each fact is `pass`, `fail` or `unknown`, with a reason:
+
+```
+tuteur: release v1.0.0: tag 80dd959 -> commit c646f7c
+  signature  pass     signed by daniel@person (person), against refs/heads/main:.forgejo/allowed_signers
+  branch     pass     refs/heads/main (c646f7c)
+  mirror     pass     origin https://github.com/ada/page-rules.git
+  narHash    pass     sha256-P2FEaHMJ…= (git archive); sha256-DCubXYfY…= (whole tree)
+tuteur: release v1.0.0: pass
+```
+
+- `signature`: the tag is annotated and signed, and the signature verifies against an ssh allowed signers file:
+  `--signers FILE`, else `.forgejo/allowed_signers` as the release branch has it (the file of
+  [`ci signers`](#ci)), never the tag's own commit's. It prints the principal that signed and its class
+  (`person`, `routine`, `agent`, `other`). A lightweight or unsigned tag, or a signature that does not verify,
+  fails; a signed tag with no signers file is `unknown`.
+- `branch`: the release branch (`--branch NAME`, default `main`; `refs/heads/NAME`, else
+  `refs/remotes/origin/NAME`) contains the tag's commit. Fetch first: a stale local branch fails.
+- `mirror`: one line for each git remote. It passes when the remote has the same tag object, read with
+  `git ls-remote`. A remote that cannot be read, or that a pot run does not reach, is `unknown`. No remotes is
+  `unknown`.
+- `narHash`: the NAR hashes of the tag's `git archive`, with the repository's `export-ignore` rules (what a
+  `github:` input locks) and without them (what a `git` input without `exportIgnore` locks), computed as
+  [`check`](#check) computes them for pins: through an empty fetch cache.
+- Exit 0 when every fact passes; 1 when one fails, or when the checkout, the tag or the `--signers` file cannot be
+  read (`tuteur: no tag TAG in REPO`); 2 for a usage error; 3 when none fails and one is `unknown`.
+
 ### ci
 
 - `ci check`: `flake.lock` committed and matching `flake.nix` for tuteur's input; then `tuteur check
@@ -524,6 +555,10 @@ prints a brief, also when checks fail.
 - `try`: `tuteur: unknown option OPTION (usage: tuteur try [-C REPO] [NAME...], or tuteur try [-C REPO] --stop)`,
   `tuteur: try --stop takes no names: it undoes all that try did`, `tuteur: no pattern named NAME` (exit 1).
 - `ci` with another step: `tuteur: usage: tuteur ci check|upgrade|pr|signers`, exit 1.
+- `release`: `tuteur: release verify needs a tag`, `tuteur: release verify takes one tag (also: ARG)`,
+  `tuteur: unknown option OPTION`, `tuteur: --signers needs a file`, then
+  `usage: tuteur release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG`, exit 2. `release` without
+  `verify` prints the usage line, exit 2.
 - An unknown command prints the usage on stderr, and exits 2.
 
 ## Sources
@@ -535,4 +570,5 @@ prints a brief, also when checks fail.
 - [lib/tools.sh](../../lib/tools.sh): `outdated`, `changelog`, `upgrade`
 - [lib/common.sh](../../lib/common.sh): finding the patterns folder, tags with `git ls-remote`, `pot_reaches`
 - [lib/migrate.sh](../../lib/migrate.sh), [lib/ci.sh](../../lib/ci.sh)
+- [lib/release.sh](../../lib/release.sh): `release verify`
 - [tests/run.sh](../../tests/run.sh)

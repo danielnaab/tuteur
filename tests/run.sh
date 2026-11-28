@@ -2,7 +2,7 @@
 # End-to-end test of tuteur: providers are local bare repositories with release tags, added into
 # consumers as git submodules with file:// URLs. Sections: mkflake (discovery, wiring, the errors),
 # nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, tuteur
-# (tuteur's own pin), workflows, ci, migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
+# (tuteur's own pin), workflows, ci, release (release verify), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
 # Usage: tests/run.sh [SECTION...] (from anywhere; default: every section, in order). KEEP=1 leaves the
 # work directory, to debug a failure.
 set -euo pipefail
@@ -252,7 +252,7 @@ sec_mkflake() {
   printf '{ pkgs, ... }: { tools.x = pkgs.hello;\n' > "$work/src/bad/tuteur.nix" && release bad v1.0.1
   git_ -C .patterns/bad fetch -q --tags && git_ -C .patterns/bad checkout -q --detach v1.0.1 && commit "bad v1.0.1"
   refused "check: a tuteur.nix that doesn't parse, from tuteur's own flake" G check -C .
-  expect "names it" holds "tuteur: .patterns/bad/tuteur.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/bad), or from outside: nix run github:danielnaab/tuteur/v0.3.0 -- upgrade -C . bad@TAG"
+  expect "names it" holds "tuteur: .patterns/bad/tuteur.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/bad), or from outside: nix run github:danielnaab/tuteur/v0.3.1 -- upgrade -C . bad@TAG"
   git_ rm -q .patterns/bad && commit "no bad"
 
   # a pattern with no tuteur.nix, and one with its own pinned source
@@ -696,6 +696,15 @@ sec_contracts() {
   refuse "contracts: status/1 refuses a field it does not define (a new field is a new version)" quiet valid "$st"
   out=$(jq 'del(.graft)' "$src/contracts/fixtures/status-1/clean.json")
   refuse "contracts: status/1 refuses a report without tuteur (a value is null, never left out)" quiet valid "$st"
+  local rl=contracts/release-1.schema.json
+  expect "contracts: release/1's schema is a 2020-12 schema" quiet jsv --check-metaschema "$src/$rl"
+  expect "contracts: release/1's fixtures validate" valid "$rl" "$src"/contracts/fixtures/release-1/*.json
+  out=$(jq '.mirrors.remotes[0].status = "unknown"' "$src/contracts/fixtures/release-1/pass.json")
+  refuse "contracts: release/1 refuses an unknown fact with no reason" quiet valid "$rl"
+  out=$(jq '.signature.status = "pass" | .signature.principal = null' "$src/contracts/fixtures/release-1/unknown.json")
+  refuse "contracts: release/1 refuses a passing signature with no principal" quiet valid "$rl"
+  out=$(jq '.signer = "ada"' "$src/contracts/fixtures/release-1/pass.json")
+  refuse "contracts: release/1 refuses a field it does not define" quiet valid "$rl"
 }
 
 # tuteur status (status/1): every --json report validates against contracts/status-1.schema.json. Runs after
@@ -1271,6 +1280,106 @@ sec_signers() {
   expect "is reported, not an error" holds "::warning::tuteur signers: no .forgejo/allowed_signers at"
 }
 
+# tuteur release verify (release/1), in a provider's own checkout: every --json report validates against
+# contracts/release-1.schema.json; the narHashes are the ones Nix's own git fetch locks.
+rv() { stdout_of G release verify "$@"; }
+# shellcheck disable=SC2016 # jq's own $variables
+sec_release() {
+  local st=contracts/release-1.schema.json rc h
+  prov rel && cd "$work/src/rel"
+  ssh-keygen -q -t ed25519 -N '' -C person -f "$work/rk-person"
+  ssh-keygen -q -t ed25519 -N '' -C other -f "$work/rk-other"
+  rsg() { local key=$1; shift; git_ -c gpg.format=ssh -c user.signingkey="$work/rk-$key" "$@"; }
+  mkdir -p .forgejo && echo "daniel@person $(cut -d' ' -f1,2 "$work/rk-person.pub")" > .forgejo/allowed_signers
+  echo "/notes.md export-ignore" > .gitattributes && echo notes > notes.md
+  cp .forgejo/allowed_signers "$work/person-signers"
+  git_ add -A && git_ commit -q -m "v1.0.0"
+  rsg person tag -s -m "rel v1.0.0" v1.0.0
+  git_ push -q origin HEAD:refs/heads/main refs/tags/v1.0.0
+  ran "release verify --json: a signed, pushed release" rv -C . --json v1.0.0
+  expect "validates against release/1's schema" valid "$st"
+  expect "passes: version 1, the tag object and its commit" quiet jq -e --arg c "$(sha rel v1.0.0)" --arg o "$(git_ rev-parse v1.0.0)" --arg r "$(pwd -P)" \
+    '.version == 1 and .repo == $r and .tag == "v1.0.0" and .object == $o and .commit == $c and .result == "pass"' <<<"$out"
+  expect "the principal that signed, its class, and the release branch's signers file" quiet jq -e \
+    '.signature == {status: "pass", reason: null, signed: true, principal: "daniel@person", class: "person", signers: "refs/heads/main:.forgejo/allowed_signers"}' <<<"$out"
+  expect "main contains it" quiet jq -e '.branch.status == "pass" and .branch.ref == "refs/heads/main"' <<<"$out"
+  expect "origin has the same tag object" quiet jq -e --arg u "$(url rel)" '.mirrors.status == "pass" and (.mirrors.remotes | length == 1)
+    and .mirrors.remotes[0].name == "origin" and .mirrors.remotes[0].url == $u and .mirrors.remotes[0].object == .object' <<<"$out"
+  for h in export tree; do
+    local q=""; [ "$h" = tree ] || q="&exportIgnore=1"
+    expect "nar_hash.$h is what Nix locks for git+file:…?ref=refs/tags/v1.0.0$q" test "$(jq -r ".nar_hash.$h" <<<"$out")" = \
+      "$(XDG_CACHE_HOME=$(mktemp -d -p "$work") nix flake prefetch --json "git+$(url rel)?ref=refs/tags/v1.0.0$q" 2>/dev/null | jq -r .hash)"
+  done
+  expect "the export rules count" quiet jq -e '.nar_hash.export != .nar_hash.tree' <<<"$out"
+  ran "release verify: text" G release verify -C . v1.0.0
+  expect "says who signed" holds "signed by daniel@person (person), against refs/heads/main:.forgejo/allowed_signers"
+  expect "and the result" has "tuteur: release v1.0.0: pass"
+
+  # --signers: another file, and the key isn't in it
+  echo "daniel@person $(cut -d' ' -f1,2 "$work/rk-other.pub")" > "$work/other-signers"
+  expect "--signers without the key: exit 1" test "$(exit_of G release verify -C . --signers "$work/other-signers" v1.0.0)" = 1
+  out=$(G release verify -C . --signers "$work/other-signers" --json v1.0.0 2>/dev/null) || true
+  expect "validates" valid "$st"
+  expect "fails the signature, against that file" quiet jq -e --arg f "$work/other-signers" \
+    '.result == "fail" and .signature.status == "fail" and .signature.signed and .signature.principal == null and .signature.signers == $f' <<<"$out"
+
+  # an agent's key, not in the signers file; unsigned and lightweight tags; a tag off main, not pushed
+  git_ checkout -q -b side && git_ commit -q --allow-empty -m side
+  rsg other tag -s -m v1.1.0 v1.1.0
+  git_ -c tag.gpgsign=false tag -a -m v1.2.0 v1.2.0
+  git_ tag v1.3.0
+  out=$(G release verify -C . --json v1.1.0 2>/dev/null) && rc=0 || rc=$?
+  expect "an unknown key, off main, not pushed: exit 1" test "$rc" = 1
+  expect "validates" valid "$st"
+  expect "the signature does not verify against main's file" quiet jq -e '.signature.status == "fail" and .signature.reason != null' <<<"$out"
+  expect "main does not contain it" quiet jq -e '.branch.status == "fail" and (.branch.reason | contains("does not contain"))' <<<"$out"
+  expect "origin has no such tag" quiet jq -e '.mirrors.remotes[0] | .status == "fail" and .reason == "origin has no tag v1.1.0" and .object == null' <<<"$out"
+  out=$(G release verify -C . --json v1.2.0 2>/dev/null) || true
+  expect "an unsigned annotated tag fails, crediting no one" quiet jq -e '.signature == {status: "fail", reason: "v1.2.0 is annotated but unsigned", signed: false, principal: null, class: null, signers: "refs/heads/main:.forgejo/allowed_signers"}' <<<"$out"
+  out=$(G release verify -C . --json v1.3.0 2>/dev/null) || true
+  expect "a lightweight tag fails; its object is null" valid "$st"
+  expect "a lightweight tag: signature fails, object null" quiet jq -e '.object == null and .signature.status == "fail" and (.signature.reason | contains("lightweight"))' <<<"$out"
+
+  # the mirror has another tag object at the same commit (re-tagged), and a mirror that can't be read
+  git_ checkout -q main
+  git_ remote add gone "file://$work/no-such-mirror.git"
+  out=$(G release verify -C . --json v1.0.0 2>/dev/null) && rc=0 || rc=$?
+  expect "a mirror that can't be read is unknown, not an error: exit 3" test "$rc" = 3
+  expect "validates" valid "$st"
+  expect "unknown, with git's reason; origin still passes" quiet jq -e '.result == "unknown" and .mirrors.status == "unknown"
+    and (.mirrors.remotes[] | select(.name == "gone") | .status == "unknown" and (.reason | startswith("can'"'"'t list tags at")))
+    and (.mirrors.remotes[] | select(.name == "origin") | .status == "pass")' <<<"$out"
+  git_ remote remove gone
+  git_ remote add tokened "https://ada:s3cret@127.0.0.1:9/rel.git"
+  out=$(G release verify -C . --json v1.0.0 2>/dev/null) || true
+  expect "a remote's URL is shown without its credentials" quiet jq -e '.mirrors.remotes[] | select(.name == "tokened")
+    | .url == "https://127.0.0.1:9/rel.git" and .status == "unknown"' <<<"$out"
+  refuse "and no credential is printed" holds "s3cret"
+  git_ remote remove tokened
+  git_ clone -q "$(url rel)" "$work/rel-retag" && rsg person -C "$work/rel-retag" tag -f -s -m "again" v1.0.0 >/dev/null
+  git_ -C "$work/rel-retag" push -q -f origin refs/tags/v1.0.0
+  out=$(G release verify -C . --json v1.0.0 2>/dev/null) || true
+  expect "a re-signed tag on the mirror fails" quiet jq -e '.mirrors.remotes[0] | .status == "fail" and (.reason | contains("another tag object"))' <<<"$out"
+  git_ push -q -f origin refs/tags/v1.0.0
+
+  # no signers file on main and no --signers: the signature is unknown
+  git_ rm -q .forgejo/allowed_signers && git_ commit -q -m "no signers"
+  out=$(G release verify -C . --json v1.0.0 2>/dev/null) && rc=0 || rc=$?
+  expect "no signers file: exit 3" test "$rc" = 3
+  expect "validates" valid "$st"
+  expect "signed, but unchecked" quiet jq -e '.signature.status == "unknown" and .signature.signed and .signature.principal == null and .signature.signers == null' <<<"$out"
+  expect "--signers checks it" test "$(exit_of G release verify -C . --signers "$work/person-signers" v1.0.0)" = 0
+
+  # usage
+  expect "no tag: exit 2" test "$(exit_of G release verify -C .)" = 2
+  expect "two tags: exit 2" test "$(exit_of G release verify -C . v1.0.0 v1.1.0)" = 2
+  expect "an unknown option: exit 2" test "$(exit_of G release verify -C . --bogus v1.0.0)" = 2
+  expect "release without verify: exit 2" test "$(exit_of G release -C . v1.0.0)" = 2
+  expect "a tag that isn't here: exit 1" test "$(exit_of G release verify -C . v9.9.9)" = 1
+  expect "says so" grep -qF "tuteur: no tag v9.9.9 in" "$work/exit.out"
+  cd "$work"
+}
+
 sec_migrate() {
   cd "$work/cmd"
   printf '%s\n' "the policy: .patterns/pa/docs/policy.md" "old: .patterns/pa/docs/old/x.md and [dir](.patterns/pa/docs/old/)" > notes.md
@@ -1812,7 +1921,7 @@ sec_own() {
   expect "own: and a comment in lib/common.sh changes it (the experiment sees tuteur's sources)" test "$b0" != "$b1"
 }
 
-sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade tuteur workflows ci migrate graftnames fromgraft)
+sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade tuteur workflows ci release migrate graftnames fromgraft)
 [ $# -eq 0 ] || sections=("$@")
 for s in "${sections[@]}"; do
   echo "== $s"

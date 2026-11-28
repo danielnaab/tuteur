@@ -23,9 +23,10 @@ unchanged (`tests/run.sh own` proves it).
 | `lib/refresh.sh` | What `sync` writes, and what an older tuteur's `upgrade` runs of this version ([below](#the-version-crossing-interface)). |
 | `lib/migrate.sh`, `lib/migrate.jq` | `migrate`. |
 | `lib/ci.sh`, `lib/upstream.jq` | `ci`, and the provider text in the pull request. |
+| `lib/release.sh` | `release verify`. |
 | `lib/workflows.sh` | tuteur's workflow files. |
 | `template/` | What `nix flake init -t` writes. Its workflows are the copies that consumers must match. |
-| `contracts/` | tuteur's contracts: [status/1](../contracts/status-1.md), its schema and fixtures. |
+| `contracts/` | tuteur's contracts: [status/1](../contracts/status-1.md) and [release/1](../contracts/release-1.md), their schemas and fixtures. |
 | `dev/flake.nix` | Development-only inputs (knowledge-base-kit, pot) and the docs check, kept out of tuteur's lock and so out of consumers' locks. |
 | `tests/run.sh`, `tests/stub-api.py` | The end-to-end test, and a stub of Forgejo's API. |
 | `tests/fixtures.sh` | The repositories that a guide is read against. |
@@ -97,7 +98,8 @@ checkout's working tree as a `path:` input, and a tarball of it as a `tarball+fi
 mkFlake (discovery, isolation, siblings, collisions, the evaluation errors), the Nix fetch rules that tuteur
 depends on, the seam between mkFlake and pot's `kitsFor` (`kits`), `add`, `sync`, `check` (one fixture per rule),
 `outdated`, `status`, `changelog`, `upgrade` (with a `0.y` series), tuteur's own pin (`tuteur`), `migrate`, `ci`
-against a local origin and a stub API, the workflows, what 0.3.0 does with graft's names that 0.2.x read
+against a local origin and a stub API, the workflows, `release verify` against a provider with signed tags and
+a mirror (`release`), what 0.3.0 does with graft's names that 0.2.x read
 (`graftnames`), and a consumer of graft v2.22.0 moved to tuteur v0.2.1 by [Move from graft v2](guides/move-from-graft.md),
 then to this tree by v0.3.0's Upgrading steps (`fromgraft`). `own` checks tuteur's own
 flake: no `inputs.self.submodules`, no pot in its lock, the command unchanged by an edit to mkFlake, and the docs

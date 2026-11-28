@@ -300,12 +300,6 @@ TUTEUR_SIGNERS_FILE=${TUTEUR_SIGNERS_FILE:-.forgejo/allowed_signers}
 TUTEUR_SIGNERS_PERSON=${TUTEUR_SIGNERS_PERSON:-"grants.json */grants.json .forgejo/allowed_signers AGENTS.md */AGENTS.md CLAUDE.md */CLAUDE.md .claude/* */.claude/* .pi/* */.pi/*"}
 TUTEUR_SIGNERS_MAX=${TUTEUR_SIGNERS_MAX:-100}
 
-signers_class() {   # PRINCIPAL -> person | routine | agent | other | none
-  case $1 in
-    "") echo none ;; *@person) echo person ;; *@routine) echo routine ;; agent@*) echo agent ;; *) echo other ;;
-  esac
-}
-
 signers_status() {   # %G? -> words
   case $1 in
     G) echo "signed" ;; N) echo "unsigned" ;; U) echo "signed by a key not in $TUTEUR_SIGNERS_FILE" ;;
@@ -350,13 +344,12 @@ signers_report() {
       signature="lightweight (no tag signature)"
       find_ "tag $tag is lightweight: a release tag is annotated and signed (git tag -s)"
     else
-      # Never credit a principal from the tagger field or a failed verification's output.
-      if out=$(LC_ALL=C "${g[@]}" verify-tag "$after" 2>&1); then
-        who=$(sed -n 's/^Good "git" signature for \(.*\) with .* key .*/\1/p' <<<"$out" | head -1)
-      fi
-      if [ -n "$who" ]; then
+      # Never credit a principal from the tagger field or a failed verification's output (tag_signer).
+      who=$(tag_signer "$file" "$after")
+      out=$?
+      if [ "$out" = 0 ]; then
         signature="signed by $who"
-      elif [ "$out" = 'error: no signature found' ]; then
+      elif [ "$out" = 1 ]; then
         signature="unsigned"
         find_ "tag $tag is annotated but unsigned"
       else
@@ -376,7 +369,7 @@ signers_report() {
     c=${c#$'\n'}
     [ -n "$c" ] || continue
     n=$((n + 1))
-    cls=$(signers_class "$who")
+    cls=$(signer_class "$who")
     if [ "$st" != G ]; then
       find_ "${c:0:12} ($subject): $(signers_status "$st")"
     elif [ "$cls" = agent ] && [ -z "$run" ]; then
