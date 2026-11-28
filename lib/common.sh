@@ -13,6 +13,8 @@
 #   upstream_range          what changed upstream between two commits or tags (CHANGELOG sections
 #                           or commits), fetched with plain git and returned as JSON
 #   changelog_between, cap  the text helpers under them
+#   archive_hash            the NAR hash of a tag's git archive (check's pins; release verify)
+#   signer_class, tag_signer  a tag's verified signer, against an allowed signers file (ci signers; release verify)
 
 # tuteur's markers: the patterns README's first line (lib/patterns-readme.md; also mkFlake's), and the
 # first line of each of tuteur's workflows (lib/workflows.sh holds its own copy: tuteur upgrade runs
@@ -421,6 +423,27 @@ archive_hash() {
   git -C "$g/git" archive --format=tar --prefix=source/ -o "$g/archive.tar" "$rev" || return 1
   nix_clean flake prefetch --json "tarball+file://$g/archive.tar" 2>"$g/err" | jq -er .hash \
     || { tail -1 "$g/err" >&2; return 1; }
+}
+
+# signer_class PRINCIPAL: the class an allowed_signers principal names after its last @: person (a person's hardware
+# key, daniel@person), routine (a person's everyday key), agent (agent@HOST), other (a known signer of no class), none
+signer_class() {
+  case $1 in
+    "") echo none ;; *@person) echo person ;; *@routine) echo routine ;; agent@*) echo agent ;; *) echo other ;;
+  esac
+}
+
+# tag_signer FILE TAG: verify the annotated tag TAG against the ssh allowed signers FILE, as data (no hooks); print
+# the principal that signed it. Exit 0: verified; 1: annotated but unsigned; 2: a signature that does not verify
+# against FILE (unknown key, bad, expired, or not ssh). Never credits the tagger field or a failed verification's output.
+tag_signer() {
+  local out who=""
+  if out=$(LC_ALL=C git -c "gpg.ssh.allowedSignersFile=$1" -c core.hooksPath=/dev/null -c core.fsmonitor=false verify-tag "$2" 2>&1); then
+    who=$(sed -n 's/^Good "git" signature for \(.*\) with .* key .*/\1/p' <<<"$out" | head -1)
+  fi
+  if [ -n "$who" ]; then echo "$who"; return 0; fi
+  if [ "$out" = 'error: no signature found' ]; then return 1; fi
+  return 2
 }
 
 # pin_hash_problems: tuteur check's message (one line, without `tuteur: `) for each root input of the flake's lock,

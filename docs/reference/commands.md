@@ -149,6 +149,7 @@ Every command first refuses a README that carries graft's marker,
 | `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. |
 | `migrate [-C REPO] [--base REF] [--no-check] [--json]` | Prints a migration brief for an upgraded branch. |
 | `ci check\|upgrade\|pr\|signers` | The steps of tuteur's workflows. See [CI](#ci). |
+| `release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` | In a provider's own checkout: whether release tag `TAG` is signed by a key in the signers file, on the release branch and on each remote, and the NAR hash of its `git archive`. Changes nothing. `--json` prints [release/1](../../contracts/release-1.md). See [release verify](#release-verify). |
 | `help` | Prints the usage, one line per command. |
 
 There is no `remove`: `git rm .patterns/NAME` removes a pattern, and git edits `.gitmodules`. There is no
@@ -460,6 +461,36 @@ the patterns folder and tuteur's workflows, that name a renamed or deleted `<dir
 the first of `origin/main`, `origin/master`, `main`, `master`; `--base REF` names another. Exits 0 when it
 prints a brief, also when checks fail.
 
+### release verify
+
+`release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` checks one release of the repository it
+runs in (a provider's checkout, not a consumer's). Each fact is `pass`, `fail` or `unknown`, with a reason:
+
+```
+tuteur: release v1.0.0: tag 80dd959 -> commit c646f7c
+  signature  pass     signed by daniel@person (person), against refs/heads/main:.forgejo/allowed_signers
+  branch     pass     refs/heads/main (c646f7c)
+  mirror     pass     origin https://github.com/ada/page-rules.git
+  narHash    pass     sha256-P2FEaHMJ…= (git archive); sha256-DCubXYfY…= (whole tree)
+tuteur: release v1.0.0: pass
+```
+
+- `signature`: the tag is annotated and signed, and the signature verifies against an ssh allowed signers file:
+  `--signers FILE`, else `.forgejo/allowed_signers` as the release branch has it (the file of
+  [`ci signers`](#ci)), never the tag's own commit's. It prints the principal that signed and its class
+  (`person`, `routine`, `agent`, `other`). A lightweight or unsigned tag, or a signature that does not verify,
+  fails; a signed tag with no signers file is `unknown`.
+- `branch`: the release branch (`--branch NAME`, default `main`; `refs/heads/NAME`, else
+  `refs/remotes/origin/NAME`) contains the tag's commit. Fetch first: a stale local branch fails.
+- `mirror`: one line for each git remote. It passes when the remote has the same tag object, read with
+  `git ls-remote`. A remote that cannot be read, or that a pot run does not reach, is `unknown`. No remotes is
+  `unknown`.
+- `narHash`: the NAR hashes of the tag's `git archive`, with the repository's `export-ignore` rules (what a
+  `github:` input locks) and without them (what a `git` input without `exportIgnore` locks), computed as
+  [`check`](#check) computes them for pins: through an empty fetch cache.
+- Exit 0 when every fact passes; 1 when one fails, or when the checkout, the tag or the `--signers` file cannot be
+  read (`tuteur: no tag TAG in REPO`); 2 for a usage error; 3 when none fails and one is `unknown`.
+
 ### ci
 
 - `ci check`: `flake.lock` committed and matching `flake.nix` for tuteur's input; then `tuteur check
@@ -524,6 +555,10 @@ prints a brief, also when checks fail.
 - `try`: `tuteur: unknown option OPTION (usage: tuteur try [-C REPO] [NAME...], or tuteur try [-C REPO] --stop)`,
   `tuteur: try --stop takes no names: it undoes all that try did`, `tuteur: no pattern named NAME` (exit 1).
 - `ci` with another step: `tuteur: usage: tuteur ci check|upgrade|pr|signers`, exit 1.
+- `release`: `tuteur: release verify needs a tag`, `tuteur: release verify takes one tag (also: ARG)`,
+  `tuteur: unknown option OPTION`, `tuteur: --signers needs a file`, then
+  `usage: tuteur release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG`, exit 2. `release` without
+  `verify` prints the usage line, exit 2.
 - An unknown command prints the usage on stderr, and exits 2.
 
 ## Sources
@@ -535,4 +570,5 @@ prints a brief, also when checks fail.
 - [lib/tools.sh](../../lib/tools.sh): `outdated`, `changelog`, `upgrade`
 - [lib/common.sh](../../lib/common.sh): finding the patterns folder, tags with `git ls-remote`, `pot_reaches`
 - [lib/migrate.sh](../../lib/migrate.sh), [lib/ci.sh](../../lib/ci.sh)
+- [lib/release.sh](../../lib/release.sh): `release verify`
 - [tests/run.sh](../../tests/run.sh)
