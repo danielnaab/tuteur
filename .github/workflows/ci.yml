@@ -73,5 +73,6 @@ jobs:
         with:
           # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
           install_url: https://releases.nixos.org/nix/nix-2.34.6/install
-      # the end-to-end test, every section
-      - run: bash tests/run.sh
+      # the end-to-end test, every section. As on a person's machine: tuteur acts differently under CI (it won't
+      # move its own pin unless it is tuteur ci) and writes to GITHUB_OUTPUT, and the test sets both where it means to
+      - run: env -u CI -u GITHUB_ACTIONS -u GITHUB_OUTPUT -u GITHUB_PATH -u GITHUB_STEP_SUMMARY bash tests/run.sh
