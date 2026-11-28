@@ -174,6 +174,7 @@ and [Ship and take a breaking change](docs/guides/incompatible-change.md).
 | Provider: release a version | [Publish a pattern](docs/guides/publish.md) |
 | Provider: ship tools, apps and checks | [Write a provider's pattern.nix](docs/guides/write-tuteur-nix.md) |
 | Provider: hand pot a kit; consumer: import `kits.just` | [Declare kit commands](docs/guides/kit-commands.md) |
+| Provider: ship code that consumers configure, run and deploy | [Ship code in a kit](docs/guides/ship-code.md) |
 | Anyone: run an agent or a command in a sandbox | [pot](https://github.com/danielnaab/pot), its own repository |
 | Look up a command, flag, `mkFlake` argument or error | [Commands](docs/reference/commands.md) |
 | Look up a file tuteur reads or writes, or the `pattern.nix` contract | [Files](docs/reference/files.md) |
