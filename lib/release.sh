@@ -91,25 +91,27 @@ branch_fact() {
 
 # mirror_fact NAME TAG OBJECT COMMIT: remote NAME has TAG at OBJECT (the same tag object, so the same signature)
 mirror_fact() {
-  local name=$1 tag=$2 object=$3 commit=$4 url out robj="" rcommit="" x
+  local name=$1 tag=$2 object=$3 commit=$4 url shown out robj="" rcommit="" x
   url=$(git remote get-url "$name" 2>/dev/null) || url=""
+  # what is printed never carries an http(s) URL's credentials (a token in the remote's URL); git still uses them
+  shown=$(sed -E 's#^(https?://)[^/@]*@#\1#' <<<"$url")
   if [ -z "$url" ]; then
     fact unknown "remote $name has no URL" "$(jq -n -c --arg n "$name" '{name: $n, url: null, object: null, commit: null}')"
     return
   fi
   if [ -n "${POT:-}" ] && ! pot_reaches "$url"; then
-    fact unknown "$url is not reachable from this pot run" "$(jq -n -c --arg n "$name" --arg u "$url" '{name: $n, url: $u, object: null, commit: null}')"
+    fact unknown "$shown is not reachable from this pot run" "$(jq -n -c --arg n "$name" --arg u "$shown" '{name: $n, url: $u, object: null, commit: null}')"
     return
   fi
   if ! out=$(GIT_TERMINAL_PROMPT=0 git ls-remote -- "$url" "refs/tags/$tag" "refs/tags/$tag^{}" 2>&1); then
-    fact unknown "can't list tags at $url: $(grep -m1 . <<<"$out")" \
-      "$(jq -n -c --arg n "$name" --arg u "$url" '{name: $n, url: $u, object: null, commit: null}')"
+    fact unknown "can't list tags at $shown: $(grep -m1 . <<<"$out" | sed -E 's#(https?://)[^/@ ]*@#\1#g')" \
+      "$(jq -n -c --arg n "$name" --arg u "$shown" '{name: $n, url: $u, object: null, commit: null}')"
     return
   fi
   robj=$(awk -v r="refs/tags/$tag" '$2 == r { print $1 }' <<<"$out")
   rcommit=$(awk -v r="refs/tags/$tag^{}" '$2 == r { print $1 }' <<<"$out")
   [ -n "$rcommit" ] || rcommit=$robj
-  x=$(jq -n -c --arg n "$name" --arg u "$url" --arg o "$robj" --arg c "$rcommit" \
+  x=$(jq -n -c --arg n "$name" --arg u "$shown" --arg o "$robj" --arg c "$rcommit" \
     '{name: $n, url: $u, object: (if $o == "" then null else $o end), commit: (if $c == "" then null else $c end)}')
   if [ -z "$robj" ]; then
     fact fail "$name has no tag $tag" "$x"

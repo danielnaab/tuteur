@@ -1350,6 +1350,12 @@ sec_release() {
     and (.mirrors.remotes[] | select(.name == "gone") | .status == "unknown" and (.reason | startswith("can'"'"'t list tags at")))
     and (.mirrors.remotes[] | select(.name == "origin") | .status == "pass")' <<<"$out"
   git_ remote remove gone
+  git_ remote add tokened "https://ada:s3cret@127.0.0.1:9/rel.git"
+  out=$(G release verify -C . --json v1.0.0 2>/dev/null) || true
+  expect "a remote's URL is shown without its credentials" quiet jq -e '.mirrors.remotes[] | select(.name == "tokened")
+    | .url == "https://127.0.0.1:9/rel.git" and .status == "unknown"' <<<"$out"
+  refuse "and no credential is printed" holds "s3cret"
+  git_ remote remove tokened
   git_ clone -q "$(url rel)" "$work/rel-retag" && rsg person -C "$work/rel-retag" tag -f -s -m "again" v1.0.0 >/dev/null
   git_ -C "$work/rel-retag" push -q -f origin refs/tags/v1.0.0
   out=$(G release verify -C . --json v1.0.0 2>/dev/null) || true
