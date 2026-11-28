@@ -19,6 +19,9 @@ A patch: the weekly upgrade takes it by itself.
   tags, a tag off `main`, not pushed, or re-signed on the mirror; a mirror that can't be read; no signers file;
   the NAR hashes against Nix's own `git+file:` fetch), and release/1's schema and fixtures in `contracts`.
 - The guides, references and template pin tuteur v0.3.1.
+- **Guide: [Ship code in a kit](docs/guides/ship-code.md)**, for a provider whose code consumers configure, run
+  and deploy: the parts, and eight rules (from meeting-kit's executable-kits page, with "never rely on mode bits"
+  and "assert runtime requirements, don't lock them").
 
 ## v0.3.0 - 2026-11-27
 
