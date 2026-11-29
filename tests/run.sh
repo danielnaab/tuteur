@@ -298,11 +298,12 @@ sec_mkflake() {
   expect "is an error" holds "tuteur: mkFlake's outputs has apps.$sys.tuteur: that name is tuteur's; rename the repo's own"
   git_ checkout -q HEAD~2 -- flake.nix && commit "outputs back"
 
-  # Without inputs.self.submodules a git flake's source has no patterns at all (absent, not empty):
-  # .gitmodules says what should be there
+  # Without inputs.self.submodules a git flake's source has no patterns: absent before Nix 2.35, empty folders from
+  # 2.35 on (self.submodules = false says why). .gitmodules says what should be there, and the fix is the declaration
   sed -i '/inputs.self.submodules/d' flake.nix && commit "no self.submodules"
   refused "mkflake: registered but absent (no inputs.self.submodules)" nix build --no-link .#tools
   expect "says what to add" holds "tuteur: .gitmodules registers .patterns/docs, .patterns/kb, .patterns/lk, .patterns/nk but the flake's source lacks them: add inputs.self.submodules = true; to flake.nix (Nix >= 2.27). Fetched with github:? use git+https://…, which keeps submodules."
+  refuse "and no warning that they are empty (git submodule update would not help)" holds "evaluation warning: tuteur:"
   git_ checkout -q HEAD~1 -- flake.nix && commit "self.submodules back"
   # a tarball of the repo (what github: fetches) has no submodules either
   git_ archive --format=tar.gz -o "$work/c1.tar.gz" --prefix=c1/ HEAD
@@ -1139,6 +1140,22 @@ sec_ci() {
   gate gate-ok v1.2.0
   ran "ci check: passes on a fresh clone (no pattern filled)" ci_ check
   expect "says so" has "tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag, tuteur's workflows are current, and the flake evaluates"
+  # A CI runner's store is empty, and `nix flake check --no-build` is read-only: it can't add a pattern's copy
+  # (mkFlake's builtins.path) to read the provider file from, so ci check must have it in the store by then. A
+  # provider this run alone has (its nonce), read from its copy (its provider file, and a file beside it), stands for
+  # a copy no store has yet
+  ( prov fresh
+    echo "$work" > "$work/src/fresh/nonce"
+    cat > "$work/src/fresh/pattern.nix" <<'EOF2'
+{ pkgs, ... }: { tools.fresh = pkgs.writeShellScriptBin "fresh" "echo ${builtins.readFile ./nonce}"; }
+EOF2
+    release fresh v1.0.0
+    consumer "$work/fresh-c" && cd "$work/fresh-c"
+    mkdir -p .forgejo/workflows && cp "$tuteur"/template/.forgejo/workflows/*.yaml .forgejo/workflows/
+    commit init && quiet g add "$(url fresh)@v1.0.0" && commit fresh && quiet nix flake lock && commit lock
+    git_ clone -q "$work/fresh-c" "$work/fresh-ci" && cd "$work/fresh-ci"
+    ran "ci check: a pattern whose copy is in no store yet (a CI runner's)" ci_ check
+    expect "passes" holds "tuteur: ci check passed" )
   refused "ci upgrade: refuses without BRANCH" ci_ upgrade
   expect "says so" has "tuteur: BRANCH is not set: name the branch to push the upgrade to (tuteur's workflow sets BRANCH=patterns/upgrade)"
   refused "ci upgrade: refuses to commit on the default branch" ci_ BRANCH=patterns/upgrade upgrade

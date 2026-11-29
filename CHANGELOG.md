@@ -18,6 +18,13 @@ A patch: the weekly upgrade takes it by itself.
 - **Tests:** `release` (a signed, pushed release; another signers file; an unknown key, unsigned and lightweight
   tags, a tag off `main`, not pushed, or re-signed on the mirror; a mirror that can't be read; no signers file;
   the NAR hashes against Nix's own `git+file:` fetch), and release/1's schema and fixtures in `contracts`.
+- **Nix 2.35: a flake without `inputs.self.submodules` is named as such again.** From Nix 2.35 a git flake's
+  source has its submodules as empty folders, not absent, so mkFlake warned "empty in the flake's source: run git
+  submodule update" and built `tools` without them. It reads `self.submodules = false` now, and fails as on Nix 2.34:
+  `tuteur: .gitmodules registers … but the flake's source lacks them: add inputs.self.submodules = true; …`
+  ([Nix behaviours](docs/reference/nix-behaviours.md#without-inputsselfsubmodules-a-pattern-is-absent-or-empty)).
+  **Tests:** `mkflake` passes on Nix 2.34 and 2.35, and `ci` checks `ci check` with a pattern whose copy no store has
+  yet (a CI runner's empty store).
 - The guides, references and template pin tuteur v0.3.1.
 - **Guide: [Ship code in a kit](docs/guides/ship-code.md)**, for a provider whose code consumers configure, run
   and deploy: the parts, and eight rules (from meeting-kit's executable-kits page, with "never rely on mode bits"

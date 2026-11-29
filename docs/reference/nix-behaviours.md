@@ -73,13 +73,15 @@ Other fetch rules, all **tested**:
 `nix --version`. The `nixos/nix:latest` image that tuteur's workflows run on has 2.27 or later; to pin it,
 map the runner label `nixos-latest` to an image with a fixed tag, such as `docker://nixos/nix:2.34.6`.
 
-## Without `inputs.self.submodules`, a pattern is absent
+## Without `inputs.self.submodules`, a pattern is absent or empty
 
-A git flake without `inputs.self.submodules = true;` has no `.patterns/NAME` in its source at all: not empty,
-absent. Discovery by folder would then find no patterns and build an empty `tools`. mkFlake reads `.gitmodules`,
-which is a tracked file and always present, and fails:
+A git flake without `inputs.self.submodules = true;` has no pattern in its source. Before Nix 2.35, `.patterns/NAME`
+is absent; from Nix 2.35 on, it is an empty folder. Either way Nix sets `self.submodules = false` (a `path:` or
+tarball flake has no such attribute). Discovery by folder would then find no patterns and build an empty `tools`.
+mkFlake reads `.gitmodules`, which is a tracked file and always present, and fails, on either version:
 `tuteur: .gitmodules registers .patterns/NAME but the flake's source lacks it: add inputs.self.submodules = true; …`.
-**tested**
+An empty pattern in a flake that does declare it (an unfilled checkout) is the warning to run
+`git submodule update` instead. **tested** (on Nix 2.34 and 2.35)
 
 ## `github:` drops submodules; `git+https:` keeps them
 

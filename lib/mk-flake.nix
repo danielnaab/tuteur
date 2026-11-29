@@ -96,7 +96,11 @@ let
       in if lib.hasPrefix "${folder}/" p && !(lib.hasInfix "/" (lib.removePrefix "${folder}/" p))
          then lib.removePrefix "${folder}/" p else null)
       (lib.splitString "\n" (builtins.readFile gitmodules)));
-  absent = lib.sort lib.lessThan (lib.filter (n: !(lib.elem n dirs)) registered);
+  # a git flake that doesn't declare inputs.self.submodules: Nix says so with self.submodules = false (a path: or
+  # tarball flake has no such attribute). Its registered patterns are absent before Nix 2.35, and empty folders
+  # from 2.35 on: either way the fix is the declaration, not git submodule update
+  noSubmodules = (src.submodules or null) == false;
+  absent = lib.sort lib.lessThan (lib.filter (n: !(lib.elem n dirs) || (noSubmodules && isEmpty n)) registered);
   # a folder that isn't a submodule: not registered (at the top), or (in a subdirectory flake, whose
   # source has no .gitmodules) holding files but no .git, which every checked-out submodule has
   unregistered = if hasGitmodules then lib.filter (n: !(lib.elem n registered)) names
