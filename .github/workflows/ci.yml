@@ -25,8 +25,8 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
-          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
-          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
+          # Nix, pinned, so a new version reaches CI on purpose
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
       # bash -n and shellcheck
       - run: nix flake check --print-build-logs
 
@@ -40,8 +40,8 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
-          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
-          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
+          # Nix, pinned, so a new version reaches CI on purpose
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
       # the docs check, knowledge-base-kit from dev/flake.nix's input; from the checkout as a git flake
       - run: nix flake check ./dev --print-build-logs
 
@@ -56,8 +56,8 @@ jobs:
           submodules: recursive
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
-          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
-          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
+          # Nix, pinned, so a new version reaches CI on purpose
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
       # flake.lock committed, the pattern at a release tag, tuteur's workflows current, the flake evaluates
       - run: nix run .#tuteur -- ci check
 
@@ -73,8 +73,8 @@ jobs:
           fetch-depth: 0
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
-          # the Nix the workstations run (2.34): tests that pin Nix behaviours, e.g. tuteur's, differ on 2.35
-          install_url: https://releases.nixos.org/nix/nix-2.34.6/install
+          # Nix, pinned, so a new version reaches CI on purpose
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
       # the end-to-end test, every section. As on a person's machine: tuteur acts differently under CI (it won't
       # move its own pin unless it is tuteur ci) and writes to GITHUB_OUTPUT, and the test sets both where it means to
       - run: env -u CI -u GITHUB_ACTIONS -u GITHUB_OUTPUT -u GITHUB_PATH -u GITHUB_STEP_SUMMARY bash tests/run.sh
