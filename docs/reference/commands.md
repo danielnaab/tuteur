@@ -144,9 +144,10 @@ Every command first refuses a README that carries graft's marker,
 | `check [-C REPO] [--committed]` | Fails unless every rule in [Check](#check) holds. |
 | `status [-C REPO] [--json]` | For tuteur and each pattern: the pin, the tag it is at, whether it is registered, filled and clean, the newest release, and `check`'s messages. Changes nothing; exit 0 whatever their state. `--json` prints [status/1](../../contracts/status-1.md). See [status](#status). |
 | `try [-C REPO] [NAME...]`, `try [-C REPO] --stop` | Makes Nix builds read the patterns' working trees, reports what each build will see, and prints the `git add` that makes the named patterns' (default: all) new files visible; `--stop` undoes it. See [try](#try). |
-| `outdated [-C REPO] [--json]` | For tuteur, an input named `pot` at a version tag, and each pattern: the pinned version, the newest version in its series, the status, and the newest breaking version. |
+| `outdated [-C REPO] [--json]` | For tuteur, an input named `pot` at a version tag, and each pattern: the pinned version, the newest version in its series, the status, and the newest breaking version. A pattern that follows a branch: its commit, the branch's newest signed commit, and how far behind the branch it is. |
 | `changelog [-C REPO] [--json] [NAME[@TAG]...]` | Each provider's CHANGELOG sections between the pin and the target, **Upgrading** first, or its commits. Changes nothing. |
-| `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. |
+| `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. A pattern that follows a branch moves to the branch's newest signed commit. |
+| `track [-C REPO] NAME [BRANCH]`, `untrack [-C REPO] NAME[@TAG]` | Makes a pattern follow `BRANCH` (default `main`) instead of release tags, an opt-in for a development repository; `untrack` goes back to a release tag. See [track and untrack](#track-and-untrack). |
 | `migrate [-C REPO] [--base REF] [--no-check] [--json]` | Prints a migration brief for an upgraded branch. |
 | `ci check\|upgrade\|pr\|signers` | The steps of tuteur's workflows. See [CI](#ci). |
 | `release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` | In a provider's own checkout: whether release tag `TAG` is signed by a key in the signers file, on the release branch and on each remote, and the NAR hash of its `git archive`. Changes nothing. `--json` prints [release/1](../../contracts/release-1.md). See [release verify](#release-verify). |
@@ -233,7 +234,8 @@ The marker README's commands name this flake's run command: `nix run .#tuteur` f
 | Every pattern's own submodules are filled | `tuteur: .patterns/nest's own submodules are empty (.patterns/docs): git -C .patterns/nest submodule update --init --recursive (or tuteur sync); Nix fails on them while the repo's tree has a modified file` |
 | Every `pattern.nix` (or `tuteur.nix`) parses | `tuteur: .patterns/x/pattern.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/x), or from outside: nix run github:danielnaab/tuteur/v0.3.1 -- upgrade -C . x@TAG` |
 | No filled pattern has only graft's `graft.nix` (not `--committed`) | `tuteur: .patterns/ol/graft.nix is graft v2's provider file, which tuteur 0.3.0 no longer reads (it reads pattern.nix, then tuteur.nix): take a release of ol that ships pattern.nix (ask its maintainers), or stay on tuteur 0.2.x until there is one` |
-| Every gitlink is a version tag's commit | `tuteur: .patterns/pa at ec99ed1 is not a release tag of URL (nearest: v1.0.0-1-gec99ed1): release it, then tuteur upgrade pa@TAG (or tuteur upgrade pa, the newest release of its major)` (`nearest` only for a filled pattern) |
+| Every gitlink is a version tag's commit | `tuteur: .patterns/pa at ec99ed1 is not a release tag of URL (nearest: v1.0.0-1-gec99ed1): release it, then tuteur upgrade pa@TAG (or tuteur upgrade pa, the newest release of its major); a development repository may follow a branch instead (tuteur track pa)` (`nearest` only for a filled pattern) |
+| … except a pattern that follows a branch (`branch = BRANCH` in its `.gitmodules` entry): its gitlink is a commit on that branch upstream (reachable from its tip) | `tuteur: .patterns/nk at 3c1d2e9 is not on main of URL, the branch it follows: tuteur upgrade nk moves it to the branch's newest signed commit (or tuteur untrack nk, back to a release tag)`; when neither the upstream nor the clone's `origin/BRANCH` can be read, `tuteur: .patterns/nk follows main, which can't be read at URL, nor in the pattern's clone: can't tell whether 3c1d2e9 is on it`; a branch tuteur can't follow (`.`, or not a branch name), `tuteur: .patterns/nk: .gitmodules gives branch = ., which tuteur can't follow: name a branch (tuteur track nk BRANCH), or go back to release tags (tuteur untrack nk)` |
 | … and that tag is upstream | `tuteur: .patterns/pa: tag v1.0.1 exists locally but not at URL: push it (git -C .patterns/pa push origin v1.0.1)` |
 | The tools and checks evaluate (from `nix run .#tuteur` only, after every other rule passed) | `tuteur: the flake's tools or checks don't evaluate (above): a provider's pattern.nix fails` |
 | `<patterns>/kits.just` matches what the flake generates, when the repository uses it (the file exists, or the top `justfile` names `<patterns>/kits.just`); from `nix run .#tuteur` only, not `--committed` | `tuteur: .patterns/kits.just is stale or edited: tuteur sync`; inside a pot run, `tuteur: .patterns/kits.just is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)`; when the flake's bundle fails, `tuteur: .patterns/kits.just: the flake's pot-kits doesn't evaluate (above)`; when the flake has no `pot-kits` (no `inputs.pot`) and the file is there, `tuteur: .patterns/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file` |
@@ -258,14 +260,22 @@ The marker README's commands name this flake's run command: `nix run .#tuteur` f
   among the run's network reach; `ssh` when a `git.fetch` binding covers it. When pot gives no usable answer (an
   older pot), tuteur tries the fetch. When pot says no, it does not try, so the run leaves no denial
   behind, and the pattern's local tags decide. `check` then prints one line for the whole check, not one per pattern:
-  `tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags`. Other commands
+  `tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags (or, for one that follows a branch, its clone's copy of the branch)`. Other commands
   that list tags (`add`, `outdated`, `changelog`, `upgrade`) fail for that URL with
   `tuteur: URL is not reachable from this pot run`: run them on the host. `status` reports it as the pattern's
   `latest` reason.
 - A pattern with submodules of its own prints `tuteur: note: .patterns/nest has its own submodules (.patterns/docs) …`
   on stdout: a git flake on a clean tree fetches them from their URLs too.
 - Success: `tuteur: N patterns clean and at release tags` (`1 pattern`); with `--committed`,
-  `tuteur: N patterns registered and at release tags`.
+  `tuteur: N patterns registered and at release tags`. With patterns that follow a branch, a line for each,
+  `tuteur: nk follows main at 3c1d2e9, 3 behind` (commits from the gitlink to the branch's tip; `(as the pattern's
+  clone last fetched it)` when the upstream can't be read), and the success line ends `at release tags or on the
+  branches they follow` (`on the branches they follow` when every pattern follows one).
+- A pattern that follows a branch is fetched from its `.gitmodules` URL (`git fetch` of the branch into a bare
+  repository of tuteur's own, without `http.extraHeader`), with the same pot rule as tags. When it can't be read,
+  the pattern's clone's `origin/BRANCH` decides: `tuteur: .patterns/nk: can't fetch branch main from URL: …
+  (upstream unreadable: checked the clone's origin/main)`. Signatures are not checked here: `upgrade` and
+  `track` take only signed commits, and [pot](https://github.com/danielnaab/pot) verifies the signer of a move.
 - No patterns folder: `tuteur: no patterns here (no README.md carrying tuteur's marker); tuteur add URL adds one`,
   exit 0 (unless a workflow fails).
 
@@ -401,8 +411,21 @@ The rows of `DIR` `-` are flake inputs, from `flake.lock`: tuteur's own pin, the
 otherwise). An input by either name is left out when a pattern has its name. A `git+https://…?ref=refs/tags/vX`
 input (Nix reads a bare `ref` as a branch) is at the tag `vX`, and `upgrade` keeps that spelling.
 
+A pattern that follows a branch ([track](#track-and-untrack)) has `PINNED` `BRANCH@COMMIT` (seven hex digits),
+`LATEST` `BRANCH@` the branch's newest SSH-signed commit (what `upgrade` takes), `STATUS` `current` when the gitlink
+is that commit or later on the branch, `outdated` when it is earlier or off the branch, `unknown` when the branch
+can't be read or has no signed commit among its newest 200 (first parent), and `BREAKING` `-`. A line after the
+table says how far behind it is:
+
+```
+NAME  DIR        PINNED        LATEST        STATUS    BREAKING
+nk    .patterns  main@3c1d2e9  main@8f0a4b1  outdated  -
+tuteur: nk follows main at 3c1d2e9: 3 behind its tip, whose newest signed commit is 8f0a4b1
+```
+
 In `--json`, the field `major` holds `BREAKING`'s value, the newest breaking version (its name stays: a field is an
-interface), and is `null` when there is none. With nothing to list:
+interface), and is `null` when there is none. A pattern that follows a branch also has `branch` and `behind` (the
+commits from its gitlink to the branch's tip; `null` when it is not on the branch). With nothing to list:
 `tuteur: no patterns here (no README.md carrying tuteur's marker), and no tuteur input`.
 
 ### upgrade
@@ -434,18 +457,50 @@ interface), and is `null` when there is none. With nothing to list:
 - It refuses, before changing anything:
   - `tuteur: tuteur try is on; nothing changed: tuteur try --stop first` ([try](#try))
   - `tuteur: pa: uncommitted edits in .patterns/pa (FILE); nothing changed: commit them in the provider, or git -C .patterns/pa checkout -- .`
-  - `tuteur: pa is at <12 hex>, not a release tag, and tuteur can't tell its major: name the tag (tuteur upgrade pa@TAG)`
+  - `tuteur: pa is at <12 hex>, not a release tag, and tuteur can't tell its major: name the tag (tuteur upgrade pa@TAG); a development repository may follow a branch instead (tuteur track pa)`
   - `tuteur: pa: no tag v1.9.0 upstream; nothing changed`
   - `tuteur: pa: can't tell whether v1.0.0 is current (see above); nothing changed`
   - `tuteur: no pattern (or tuteur input) named X`
+- A pattern that follows a branch ([track](#track-and-untrack)) moves to the newest commit on the branch's
+  first-parent line, among its newest 200, that carries an SSH signature (`gpgsig` with an SSH signature; a GitHub
+  merge commit carries none, so it is passed over), when that is later than its gitlink:
+  `tuteur: nk main@3c1d2e9 -> main@8f0a4b1`. tuteur only looks for a signature; pot verifies who made it. A filled
+  pattern also fetches the branch into its `origin/BRANCH`. `NAME@TAG` is refused:
+  `tuteur: nk follows main, not release tags; nothing changed: tuteur upgrade nk takes the branch's newest signed commit, and tuteur untrack nk@v1.2.0 goes back to a release tag`.
 - A git flake build ignores a staged gitlink while the rest of the tree is clean: commit the upgrade on a
   branch before `nix flake check` ([Take a newer version by hand](../guides/upgrade.md)).
+
+### track and untrack
+
+`track [-C REPO] NAME [BRANCH]` makes pattern `NAME` follow `BRANCH` (default `main`) instead of release tags. It is
+an opt-in for a development repository, one that takes its providers' work as soon as it lands; a repository others
+depend on stays on release tags. It sets git's own key, `branch = BRANCH`, in the pattern's `.gitmodules` entry,
+moves the gitlink to the branch's newest signed commit (as `upgrade`), and stages both:
+
+```
+tuteur: nk follows main: v1.2.0 (5d6e7f8) -> main@8f0a4b1
+tuteur: next: commit (.gitmodules and the gitlink); tuteur untrack nk goes back to release tags
+```
+
+From then on `check` accepts a gitlink on the branch, `upgrade` moves it to the newest signed commit, `outdated`
+says how far behind it is, and `changelog` lists the commits up to the newest signed one. Writing
+`branch = main` into `.gitmodules` by hand does the same, without the move. It refuses, changing nothing, a branch
+with no signed commit among its newest 200 (`tuteur: nk: no SSH-signed commit among the newest 200 on main's
+first-parent line at URL; nothing changed: tuteur follows a branch only at signed commits`), a pattern with
+uncommitted edits, and one that follows that branch already. tuteur's own input and `pot` are flake inputs: a
+branch in their `flake.nix` url is Nix's to follow (`nix flake update tuteur`); tuteur neither moves nor refuses it.
+
+`untrack [-C REPO] NAME[@TAG]` goes back: it removes `branch` from the pattern's `.gitmodules` entry and moves the
+gitlink to `TAG`, by default the newest release in the series of the newest release behind the gitlink, staged:
+`tuteur: nk follows no branch: main@8f0a4b1 -> v1.3.0`. With no release behind the gitlink it asks for the tag:
+`tuteur: nk: no release tag behind 8f0a4b1, so tuteur can't tell its major; nothing changed: name the tag (tuteur untrack nk@TAG)`.
 
 ### changelog
 
 The same output as graft's before v2.13.0: per provider (and tuteur's own input and `pot`, from their lock), `### NAME vOLD -> vNEW`, the **Upgrading** sections first,
 then the rest, quoted. It reads the provider's `CHANGELOG.md` at the target tag from the URL in `.gitmodules`.
-For a GitHub `https` URL it adds a compare link.
+For a GitHub `https` URL it adds a compare link. For a pattern that follows a branch, `### nk 3c1d2e9a0b1c -> main
+at 8f0a4b1c2d3e` and the commits up to the branch's newest signed one (`NAME@TAG` is refused).
 It fails after it prints if a provider cannot be read.
 
 ### migrate
@@ -496,7 +551,7 @@ tuteur: release v1.0.0: pass
 - `ci check`: `flake.lock` committed and matching `flake.nix` for tuteur's input; then `tuteur check
   --committed`, which needs no filled patterns; then `nix flake check --no-build`, so that the whole flake
   evaluates. Success:
-  `tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag, tuteur's workflows are current, and the flake evaluates`.
+  `tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag or on the branch it follows, tuteur's workflows are current, and the flake evaluates`.
   An evaluation failure ends `tuteur: the flake doesn't evaluate (above)`.
 - `ci upgrade`: needs `BRANCH`, and refuses a working tree with changes of its own and a branch other than
   `BRANCH`. Runs `upgrade`, `git add -A`, commits, then runs the whole `nix flake check` on the clean committed
@@ -542,12 +597,16 @@ tuteur: release v1.0.0: pass
 
 ### Argument errors
 
-- `outdated`, `changelog` and `upgrade`: an argument that the command does not take fails with exit 2, a
+- `outdated`, `changelog`, `upgrade`, `track` and `untrack`: an argument that the command does not take fails with exit 2, a
   `tuteur:` line that names it and the command's usage line (`tuteur: -C needs a repository`,
-  `tuteur: outdated takes no names: it lists tuteur and every pattern`, `tuteur: upgrade has no --json`,
+  `tuteur: outdated takes no names: it lists tuteur and every pattern`, `tuteur: upgrade has no --json` (and
+  `track`, `untrack`), `tuteur: track takes a pattern's name, and a branch (default main)`,
+  `tuteur: untrack takes a pattern's name (NAME, or NAME@TAG)`,
   `tuteur: unknown option OPTION`). A bare `--` is skipped.
 - `changelog` and `upgrade`: `tuteur: no pattern (or tuteur input) named NAME`,
   `tuteur: NAME: TAG is not a version tag`, `tuteur: NAME: no tag TAG upstream` (exit 1).
+- `track` and `untrack`: `tuteur: no pattern named NAME`, `tuteur: BRANCH is not a branch name tuteur follows; nothing changed`,
+  `tuteur: NAME follows no branch: it is pinned to release tags already (tuteur upgrade NAME@TAG moves it)` (exit 1).
 - `migrate`: `tuteur: usage: tuteur migrate [-C REPO] [--base REF] [--no-check] [--json]` (exit 1).
 - `sync` and `check` take no arguments: `tuteur: sync takes no arguments`, exit 2.
 - `status`: `tuteur: status takes no argument ARG` or `tuteur: -C needs a repository`, then
@@ -567,8 +626,9 @@ tuteur: release v1.0.0: pass
 - [pot/lib/kits-for.nix](https://github.com/danielnaab/pot/blob/v0.1.0/lib/kits-for.nix) and [pot/lib/kit.nix](https://github.com/danielnaab/pot/blob/v0.1.0/lib/kit.nix): `pot.lib.kitsFor`, the kit manifests in `packages.<system>.pot-kits`
 - [lib/tuteur.sh](../../lib/tuteur.sh): commands and usage
 - [lib/patterns.sh](../../lib/patterns.sh): `add`, `sync`, `check`, `status`, `try`
-- [lib/tools.sh](../../lib/tools.sh): `outdated`, `changelog`, `upgrade`
-- [lib/common.sh](../../lib/common.sh): finding the patterns folder, tags with `git ls-remote`, `pot_reaches`
+- [lib/tools.sh](../../lib/tools.sh): `outdated`, `changelog`, `upgrade`, `track`, `untrack`
+- [lib/common.sh](../../lib/common.sh): finding the patterns folder, tags with `git ls-remote`, `pot_reaches`, a
+  followed branch (`pattern_branch`, `branch_fetch`, `newest_signed`, `track_info`)
 - [lib/migrate.sh](../../lib/migrate.sh), [lib/ci.sh](../../lib/ci.sh)
 - [lib/release.sh](../../lib/release.sh): `release verify`
 - [tests/run.sh](../../tests/run.sh)

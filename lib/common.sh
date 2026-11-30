@@ -7,6 +7,8 @@
 #   patterns_registered       the patterns .gitmodules registers there: name, path, url
 #   gitlink, tags_of, version_at
 #                           a pattern's pin, its upstream's release tags, and the tag a commit is
+#   pattern_branch, track_info
+#                           the branch a pattern follows (.gitmodules' branch), and where its gitlink stands on it
 #   lock_node, is_semver    a flake.lock's root inputs (tuteur's own pin), read as data
 #   full_check              the repo's whole `nix flake check`, each check by name
 #   upstream_input          what changed upstream for tuteur's pin between two locks
@@ -221,6 +223,125 @@ patterns_registered() {
   done | LC_ALL=C sort
 }
 
+# submodule_section PATH [GITMODULES]: the name of the .gitmodules section whose path is PATH, or nothing
+submodule_section() {
+  local f=${2:-.gitmodules} key p
+  [ -f "$f" ] || return 0
+  while read -r key p; do
+    [ "$p" = "$1" ] || continue
+    key=${key#submodule.}; echo "${key%.path}"; return 0
+  done < <(git config -f "$f" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+}
+
+# pattern_branch PATH [GITMODULES]: the branch the pattern at PATH follows (.gitmodules' submodule.X.branch, git's
+# own key), or nothing: a pattern without one is pinned to release tags
+pattern_branch() {
+  local sec
+  sec=$(submodule_section "$1" "${2:-}")
+  [ -n "$sec" ] || return 0
+  git config -f "${2:-.gitmodules}" --get "submodule.$sec.branch" 2>/dev/null || true
+}
+
+# valid_branch NAME: a branch name tuteur follows: plain (no `.`, git's "the superproject's branch"), and one git takes
+valid_branch() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && git check-ref-format "refs/heads/$1"; }
+
+# TRACK_MAX: how many first-parent commits from a branch's tip tuteur looks through for a signed one
+TRACK_MAX=${TUTEUR_TRACK_MAX:-200}
+
+# branch_fetch URL BRANCH: a bare repository of tuteur's own (no checkout: no hooks or filters run) holding BRANCH
+# at URL as refs/tuteur/tip, with its history; fetched once per URL and branch per run, without http.extraHeader.
+# Prints its path. Fails, with the reason on stderr, when the branch can't be fetched (branch_error says it again).
+branch_fetch() {
+  local url=$1 br=$2 key out
+  key=$TUTEUR_TMP/branch.$(printf '%s\n%s' "$url" "$br" | cksum | cut -d' ' -f1)
+  if [ -f "$key.fail" ]; then echo "tuteur: $(cat "$key.fail")" >&2; return 1; fi
+  if [ ! -d "$key" ]; then
+    if [ -n "${POT:-}" ] && ! pot_reaches "$url"; then
+      echo "$url is not reachable from this pot run" > "$key.fail"
+      echo "tuteur: $(cat "$key.fail")" >&2; return 1
+    fi
+    git init -q --bare "$key.part" || return 1
+    if ! out=$(git -C "$key.part" -c http.extraHeader= fetch -q --no-tags -- "$url" "+refs/heads/$br:refs/tuteur/tip" 2>&1); then
+      echo "can't fetch branch $br from $url: $(tail -1 <<<"$out")" > "$key.fail"
+      echo "tuteur: $(cat "$key.fail")" >&2
+      return 1
+    fi
+    mv "$key.part" "$key"
+  fi
+  echo "$key"
+}
+
+# branch_error URL BRANCH: why branch_fetch failed in this run (without `tuteur: `), or nothing
+branch_error() {
+  local key
+  key=$TUTEUR_TMP/branch.$(printf '%s\n%s' "$1" "$2" | cksum | cut -d' ' -f1)
+  [ ! -f "$key.fail" ] || cat "$key.fail"
+}
+
+# ssh_signed REPO COMMIT: whether COMMIT carries an SSH signature (a gpgsig header that is one). Not a verification:
+# pot verifies the signer against its roots; tuteur only takes no commit that carries none (a GitHub merge commit).
+ssh_signed() {
+  local text
+  text=$(git -C "$1" cat-file commit "$2" 2>/dev/null) || return 1
+  text=${text%%$'\n\n'*}
+  [[ $'\n'$text == *$'\ngpgsig -----BEGIN SSH SIGNATURE-----'* || $'\n'$text == *$'\ngpgsig-sha256 -----BEGIN SSH SIGNATURE-----'* ]]
+}
+
+# newest_signed REPO REF: the newest commit on REF's first-parent line, among its newest TRACK_MAX, that carries an
+# SSH signature; fails when none does
+newest_signed() {
+  local c
+  while IFS= read -r c; do
+    if ssh_signed "$1" "$c"; then echo "$c"; return 0; fi
+  done < <(git -C "$1" rev-list --first-parent -n "$TRACK_MAX" "$2" 2>/dev/null)
+  return 1
+}
+
+# track_info PATH URL BRANCH LINK: where the gitlink LINK of the pattern at PATH stands on BRANCH, in globals:
+#   TI_FROM    upstream (BRANCH fetched from URL), local (the pattern's clone's origin/BRANCH: URL unreadable), or ""
+#   TI_TIP     BRANCH's tip; TI_SIGNED its newest SSH-signed commit (upstream only), or ""
+#   TI_ON      1 when LINK is on BRANCH (reachable from its tip); TI_BEHIND then the commits from LINK to the tip
+#   TI_AHEAD   1 when TI_SIGNED is a later commit than LINK (tuteur upgrade moves there)
+#   TI_ERR     why URL's BRANCH couldn't be read, or ""
+track_info() {
+  local path=$1 url=$2 br=$3 link=$4 g
+  TI_FROM="" TI_TIP="" TI_SIGNED="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR=""
+  if g=$(branch_fetch "$url" "$br" 2>/dev/null); then
+    TI_FROM=upstream
+    TI_TIP=$(git -C "$g" rev-parse -q --verify 'refs/tuteur/tip^{commit}')
+    TI_SIGNED=$(newest_signed "$g" refs/tuteur/tip) || TI_SIGNED=""
+  else
+    TI_ERR=$(branch_error "$url" "$br")
+    g=$path
+    if [ -e "$path/.git" ] && TI_TIP=$(git -C "$path" rev-parse -q --verify "refs/remotes/origin/$br^{commit}" 2>/dev/null); then
+      TI_FROM=local
+    else
+      TI_TIP=""; return 0
+    fi
+  fi
+  # a gitlink the branch's history doesn't have is off it: tuteur upgrade moves it to the newest signed commit
+  if [ -z "$link" ] || ! git -C "$g" cat-file -e "$link^{commit}" 2>/dev/null; then
+    [ -z "$TI_SIGNED" ] || TI_AHEAD=1
+    return 0
+  fi
+  if git -C "$g" merge-base --is-ancestor "$link" "$TI_TIP" 2>/dev/null; then
+    TI_ON=1 TI_BEHIND=$(git -C "$g" rev-list --count "$link..$TI_TIP")
+  fi
+  if [ -n "$TI_SIGNED" ] && [ "$TI_SIGNED" != "$link" ] && ! git -C "$g" merge-base --is-ancestor "$TI_SIGNED" "$link" 2>/dev/null; then
+    TI_AHEAD=1
+  fi
+  return 0
+}
+# shellcheck disable=SC2034 # TI_ globals are read by the scripts that source this
+TI_FROM="" TI_TIP="" TI_SIGNED="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR=""
+
+# track_why URL BRANCH: why a tracking pattern's row is unknown (track_row wrote it), or nothing
+track_why() {
+  local key
+  key=$TUTEUR_TMP/branch.$(printf '%s\n%s' "$1" "$2" | cksum | cut -d' ' -f1)
+  [ ! -f "$key.why" ] || cat "$key.why"
+}
+
 # gitlink PATH [TREE]: the commit the repo records for submodule PATH: in the index, or in TREE (a
 # commit); nothing when it isn't a submodule there
 gitlink() {
@@ -372,6 +493,38 @@ pattern_pin() {
   if is_semver "$v"; then echo "untagged:${link:0:12}:$v"; else echo "untagged:${link:0:12}"; fi
 }
 
+# track_row NAME DIR PATH URL BRANCH: row's line for a pattern that follows BRANCH: pinned BRANCH@COMMIT (7), latest
+# BRANCH@ its newest SSH-signed commit (tuteur upgrade's target), status current (the gitlink is that commit or after
+# it on the branch), outdated (before it, or off the branch) or unknown (the branch unreadable, or no signed commit:
+# the reason on stderr, and for track_why); major always -
+track_row() {
+  local name=$1 dir=$2 path=$3 url=$4 br=$5 link why="" status latest
+  link=$(gitlink "$path")
+  track_info "$path" "$url" "$br" "$link"
+  if [ -z "$link" ]; then why="$path is not a submodule in the index"
+  elif [ "$TI_FROM" != upstream ]; then why=${TI_ERR:-"can't read $br at $url"}
+  elif [ -z "$TI_SIGNED" ]; then why="no SSH-signed commit among the newest $TRACK_MAX on $br's first-parent line at $url"
+  fi
+  if [ -n "$why" ]; then
+    printf '%s\n' "$why" > "$TUTEUR_TMP/branch.$(printf '%s\n%s' "$url" "$br" | cksum | cut -d' ' -f1).why"
+    echo "tuteur: $name: $why" >&2
+    printf '%s\t%s\t%s\t-\tunknown\t-\n' "$name" "$dir" "$br@${link:0:7}"
+    return
+  fi
+  if [ -n "$TI_AHEAD" ]; then status=outdated; else status=current; fi
+  latest="$br@${TI_SIGNED:0:7}"
+  [ "$status" = outdated ] || latest="$br@${link:0:7}"
+  printf '%s\t%s\t%s\t%s\t%s\t-\n' "$name" "$dir" "$br@${link:0:7}" "$latest" "$status"
+}
+
+# pattern_row NAME DIR PATH URL: row's line for a registered pattern: track_row for one that follows a branch, else
+# its release tag's
+pattern_row() {
+  local br
+  br=$(pattern_branch "$3")
+  if [ -n "$br" ]; then track_row "$1" "$2" "$3" "$4" "$br"; else row "$1" "$2" "$4" "$(pattern_pin "$3" "$4")"; fi
+}
+
 # own_input LOCK: the name of tuteur's own pin among LOCK's root inputs: `tuteur`, else
 # `graft` (graft v2's name, which consumers keep: read through 0.x), else nothing
 own_input() {
@@ -382,7 +535,7 @@ own_input() {
 }
 
 # Rows for tuteur's own input and for an input named `pot` pinned at a version tag (DIR `-`, each when the flake
-# has it and no pattern has its name), then for every pattern. pot is the one other input tuteur moves: a
+# has it and no pattern has its name), then for every pattern (pattern_row: one that follows a branch, track_row). pot is the one other input tuteur moves: a
 # consumer that runs under pot takes it to build pot-kits (mkFlake), and it moves by the same rule.
 report() {
   local n ref url name path own
@@ -402,7 +555,7 @@ report() {
   fi
   while IFS=$'\t' read -r name path url; do
     [ -n "$name" ] || continue
-    row "$name" "$PATTERNS" "$url" "$(pattern_pin "$path" "$url")"
+    pattern_row "$name" "$PATTERNS" "$path" "$url"
   done < <(patterns_registered .gitmodules)
 }
 

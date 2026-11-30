@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of tuteur: providers are local bare repositories with release tags, added into
 # consumers as git submodules with file:// URLs. Sections: mkflake (discovery, wiring, the errors),
-# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, tuteur
+# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), tuteur
 # (tuteur's own pin), workflows, ci, release (release verify), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
 # Usage: tests/run.sh [SECTION...] (from anywhere; default: every section, in order). KEEP=1 leaves the
 # work directory, to debug a failure.
@@ -882,6 +882,101 @@ sec_upgrade() {
   sec_zy_upgrade
 }
 
+# A pattern that follows a branch (.gitmodules' branch = main: tuteur track), beside one pinned to tags (docs). tr: a
+# provider tagged v1.0.0, then a commit signed with a throwaway SSH key, then an unsigned merge commit at the tip (as
+# GitHub's merge button leaves one)
+sec_track() {
+  local tk=$work/track-key signed s2 off
+  prov tr
+  printf v1.0.0 > "$work/src/tr/version" && release tr v1.0.0
+  ssh-keygen -q -t ed25519 -N '' -C edge -f "$tk"
+  ts() { git_ -C "$work/src/tr" -c gpg.format=ssh -c user.signingkey="$tk" -c commit.gpgsign=true "$@"; }
+  printf main-a > "$work/src/tr/version" && ts add -A && ts commit -qm "signed a"
+  git_ -C "$work/src/tr" switch -q -c topic && git_ -C "$work/src/tr" commit -q --allow-empty -m topic
+  git_ -C "$work/src/tr" switch -q main && git_ -C "$work/src/tr" merge -q --no-ff -m "merge topic" topic
+  git_ -C "$work/src/tr" push -q origin main
+  signed=$(git_ -C "$work/src/tr" rev-parse HEAD^1)
+  consumer "$work/trc" && cd "$work/trc"
+  by_hand tr && by_hand docs && commit init
+  ran "track: a pattern follows main" G track -C . tr
+  expect "says from where to where" has "tuteur: tr follows main: v1.0.0 ($(sha tr v1.0.0 | cut -c1-7)) -> main@${signed:0:7}"
+  expect "branch = main in .gitmodules" test "$(git_ config -f .gitmodules submodule..patterns/tr.branch)" = main
+  expect "skips the unsigned merge at the tip, to the newest signed commit" test "$(git_ ls-files -s .patterns/tr | cut -d' ' -f2)" = "$signed"
+  expect "the pattern checked out there" test "$(git_ -C .patterns/tr rev-parse HEAD)" = "$signed"
+  expect "staged: .gitmodules and the gitlink" test "$(git_ diff --cached --name-only | paste -sd ' ')" = ".gitmodules .patterns/tr"
+  refused "track: again" G track -C . tr
+  expect "says it follows main already" holds "tuteur: tr follows main already; nothing changed"
+  commit "tr follows main"
+  ran "check: a pattern at a commit on the branch it follows" G check -C .
+  expect "says where it is on the branch" has "tuteur: tr follows main at ${signed:0:7}, 2 behind"
+  expect "and the summary" has "tuteur: 2 patterns clean and at release tags or on the branches they follow"
+  ran "check --committed: the same" G check -C . --committed
+  expect "says so" has "tuteur: 2 patterns registered and at release tags or on the branches they follow"
+  ran "status --json: a pattern that follows a branch" stdout_of G status -C . --json
+  expect "validates against status/1" valid contracts/status-1.schema.json
+  expect "no tag, current" quiet jq -e '.scions[] | select(.name == "tr") | .tag == null and .latest.status == "current" and .latest.tag == null' <<<"$out"
+  ran "outdated: the branch, and how far behind" G outdated -C .
+  expect "its row" grep -qE "^tr +\.patterns +main@${signed:0:7} +main@${signed:0:7} +current +-$" <<<"$out"
+  expect "commits behind the branch" has "tuteur: tr follows main at ${signed:0:7}: 2 behind its tip, whose newest signed commit is ${signed:0:7}"
+  expect "an untracked pattern unchanged" grep -qE "^docs +\.patterns +v1\.0\.0 +v1\.0\.0 +current +-$" <<<"$out"
+  # dirty: refused as any pattern's edits
+  printf edited > .patterns/tr/version
+  refused "check: a pattern that follows a branch, with uncommitted edits" G check -C .
+  expect "names them" has "tuteur: uncommitted edits in .patterns/tr: version (Nix builds ignore them while the rest of the tree is clean)"
+  git_ -C .patterns/tr checkout -q -- version
+  # off the branch: a signed commit on another branch only
+  git_ -C "$work/src/tr" switch -q -c other "$signed" && ts commit -q --allow-empty -m "signed, elsewhere"
+  off=$(git_ -C "$work/src/tr" rev-parse HEAD)
+  git_ -C "$work/src/tr" push -q origin other && git_ -C "$work/src/tr" switch -q main
+  git_ -C .patterns/tr fetch -q origin other && git_ -C .patterns/tr checkout -q --detach "$off" && git_ add .patterns/tr
+  refused "check: a gitlink off the branch the pattern follows" G check -C .
+  expect "says so, and the way back" has "tuteur: .patterns/tr at ${off:0:7} is not on main of $(url tr), the branch it follows: tuteur upgrade tr moves it to the branch's newest signed commit (or tuteur untrack tr, back to a release tag)"
+  refused "check --committed: too" G check -C . --committed
+  git_ reset -q && git_ submodule update -q -- .patterns/tr
+  # an untracked pattern keeps the tag rule
+  git_ -C .patterns/docs commit -q --allow-empty -m wip && git_ add .patterns/docs
+  refused "check: an untracked pattern off its tags still fails" G check -C .
+  expect "as before" holds "tuteur: .patterns/docs at $(git_ -C .patterns/docs rev-parse --short=7 HEAD) is not a release tag of $(url docs)"
+  git_ reset -q && git_ submodule update -q -- .patterns/docs
+  # upgrade: a newer signed commit, and an unsigned one on top of it
+  printf main-b > "$work/src/tr/version" && ts commit -qam "signed b"
+  s2=$(git_ -C "$work/src/tr" rev-parse HEAD)
+  git_ -C "$work/src/tr" commit -q --allow-empty -m "unsigned c" && git_ -C "$work/src/tr" push -q origin main
+  ran "outdated: newer signed commits" G outdated -C .
+  expect "outdated, to the newest signed" grep -qE "^tr +\.patterns +main@${signed:0:7} +main@${s2:0:7} +outdated +-$" <<<"$out"
+  expect "4 behind its tip" has "tuteur: tr follows main at ${signed:0:7}: 4 behind its tip, whose newest signed commit is ${s2:0:7}"
+  refused "upgrade NAME@TAG: refused for a pattern that follows a branch" G upgrade -C . tr@v1.0.0
+  expect "says how to go back to tags" has "tuteur: tr follows main, not release tags; nothing changed: tuteur upgrade tr takes the branch's newest signed commit, and tuteur untrack tr@v1.0.0 goes back to a release tag"
+  ran "upgrade: a pattern that follows a branch" G upgrade -C .
+  expect "moves it to the newest signed commit, past the unsigned tip" has "tuteur: tr main@${signed:0:7} -> main@${s2:0:7}"
+  expect "the gitlink there" test "$(git_ ls-files -s .patterns/tr | cut -d' ' -f2)" = "$s2"
+  expect "the untracked pattern untouched" test "$(git_ ls-files -s .patterns/docs | cut -d' ' -f2)" = "$(sha docs v1.0.0)"
+  commit "tr to signed b"
+  ran "upgrade: again, nothing to do" G upgrade -C .
+  expect "says so" has "tuteur: nothing to upgrade"
+  # a clone with the pattern not filled (CI): the gitlink is written
+  git_ -C "$work/src/tr" -c gpg.format=ssh -c user.signingkey="$tk" -c commit.gpgsign=true commit -q --allow-empty -m "signed d"
+  git_ -C "$work/src/tr" push -q origin main
+  git_ clone -q "$work/trc" "$work/trc-ci"
+  ran "upgrade: a pattern that follows a branch, not filled" G upgrade -C "$work/trc-ci"
+  expect "its gitlink written" test "$(git_ -C "$work/trc-ci" ls-files -s .patterns/tr | cut -d' ' -f2)" = "$(git_ -C "$work/src/tr" rev-parse HEAD)"
+  # untrack: back to the newest release of the major behind it
+  ran "untrack: back to release tags" G untrack -C . tr
+  expect "says so" has "tuteur: tr follows no branch: main@${s2:0:7} -> v1.0.0"
+  refuse "untrack: no branch left in .gitmodules" quiet git_ config -f .gitmodules submodule..patterns/tr.branch
+  expect "the gitlink at the tag" test "$(git_ ls-files -s .patterns/tr | cut -d' ' -f2)" = "$(sha tr v1.0.0)"
+  ran "check: back at a release tag" G check -C .
+  expect "says so" has "tuteur: 2 patterns clean and at release tags"
+  refused "untrack: a pattern that follows no branch" G untrack -C . tr
+  git_ -C "$work/src/tr" switch -q -c unsigned v1.0.0 && git_ -C "$work/src/tr" commit -q --allow-empty -m "unsigned"
+  git_ -C "$work/src/tr" push -q origin unsigned && git_ -C "$work/src/tr" switch -q main
+  refused "track: a branch with no signed commit" G track -C . tr unsigned
+  expect "says so, changing nothing" holds "tuteur: tr: no SSH-signed commit among the newest 200 on unsigned's first-parent line"
+  expect "and changed nothing" test -z "$(git_ config -f .gitmodules submodule..patterns/tr.branch || true)"
+  git_ reset -q --hard && git_ submodule update -q
+  cd "$work"
+}
+
 # tuteur's own pin: a tuteur repository with this tree at v9.0.0, and at v9.1.0 a patterns README and a
 # tuteur-check.yaml with one more line each; v9.0.1 is a tuteur without refresh.sh (v2.12's shape)
 tuteur_repo() {
@@ -1139,7 +1234,7 @@ EOF
 sec_ci() {
   gate gate-ok v1.2.0
   ran "ci check: passes on a fresh clone (no pattern filled)" ci_ check
-  expect "says so" has "tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag, tuteur's workflows are current, and the flake evaluates"
+  expect "says so" has "tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag or on the branch it follows, tuteur's workflows are current, and the flake evaluates"
   # A CI runner's store is empty, and `nix flake check --no-build` is read-only: it can't add a pattern's copy
   # (mkFlake's builtins.path) to read the provider file from, so ci check must have it in the store by then. A
   # provider this run alone has (its nonce), read from its copy (its provider file, and a file beside it), stands for
@@ -1938,7 +2033,7 @@ sec_own() {
   expect "own: and a comment in lib/common.sh changes it (the experiment sees tuteur's sources)" test "$b0" != "$b1"
 }
 
-sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade tuteur workflows ci release migrate graftnames fromgraft)
+sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track tuteur workflows ci release migrate graftnames fromgraft)
 [ $# -eq 0 ] || sections=("$@")
 for s in "${sections[@]}"; do
   echo "== $s"

@@ -10,7 +10,8 @@
 #             workflows for this version (refresh.sh). Never moves a gitlink.
 #   check [-C REPO] [--committed]
 #             every pattern registered, initialised, clean, checked out at its gitlink, and the gitlink
-#             a release tag upstream; tuteur's workflows this version's. --committed (tuteur ci check)
+#             a release tag upstream (a pattern whose .gitmodules entry names a branch: a commit on that
+#             branch upstream); tuteur's workflows this version's. --committed (tuteur ci check)
 #             checks only what a commit holds: no initialised pattern needed.
 #   try [-C REPO] [NAME...] | try [-C REPO] --stop
 #             make a git flake's builds read the working tree, every pattern's included, by marking
@@ -252,10 +253,13 @@ stray_patterns() {
 #   SF_TAG       the highest semver tag at the gitlink, or ""; SF_TAG_FROM where it was read (upstream,
 #                local: the pattern's clone, when the upstream can't be listed; "" when neither); SF_REASON
 #                why the upstream couldn't be listed
+#   SF_BRANCH    the branch the pattern follows (.gitmodules' branch), or "": then SF_TRACKED is check's line for it
+#                when its gitlink is on the branch (track_info's TI_ globals hold the rest)
 #   SF_PROBLEMS  tuteur check's messages for the pattern, without `tuteur: `
 pattern_facts() {
   local name=$1 path=$2 url=$3 committed=${4:-} list lt nearest why
   SF_LINK=$(gitlink "$path") SF_FILLED="" SF_HEAD="" SF_DIRT="" SF_TAG="" SF_TAG_FROM="" SF_REASON="" SF_PROBLEMS=()
+  SF_BRANCH=$(pattern_branch "$path") SF_TRACKED=""
   if [ -e "$path/.git" ]; then
     SF_FILLED=1
     SF_HEAD=$(git -C "$path" rev-parse -q --verify HEAD 2>/dev/null) || SF_HEAD=""
@@ -288,6 +292,25 @@ pattern_facts() {
       [ -z "$lt" ] || SF_PROBLEMS+=("$path's own submodules are empty ($lt): git -C $path submodule update --init --recursive (or tuteur sync); Nix fails on them while the repo's tree has a modified file")
     fi
   fi
+  # a pattern that follows a branch (an opt-in for a development repository): the gitlink is on the branch upstream,
+  # else (unreadable) on the clone's origin/BRANCH
+  if [ -n "$SF_BRANCH" ]; then
+    if ! valid_branch "$SF_BRANCH"; then
+      SF_PROBLEMS+=("$path: .gitmodules gives branch = $SF_BRANCH, which tuteur can't follow: name a branch (tuteur track $name BRANCH), or go back to release tags (tuteur untrack $name)")
+      return 0
+    fi
+    track_info "$path" "$url" "$SF_BRANCH" "$SF_LINK"
+    SF_REASON=$TI_ERR
+    if [ -z "$TI_TIP" ]; then
+      SF_PROBLEMS+=("$path follows $SF_BRANCH, which can't be read at $url, nor in the pattern's clone: can't tell whether $(short "$SF_LINK") is on it")
+    elif [ -z "$TI_ON" ]; then
+      SF_PROBLEMS+=("$path at $(short "$SF_LINK") is not on $SF_BRANCH of $url, the branch it follows: tuteur upgrade $name moves it to the branch's newest signed commit (or tuteur untrack $name, back to a release tag)")
+    else
+      SF_TRACKED="$name follows $SF_BRANCH at $(short "$SF_LINK"), $TI_BEHIND behind"
+      [ "$TI_FROM" = upstream ] || SF_TRACKED+=" (as the pattern's clone last fetched it)"
+    fi
+    return 0
+  fi
   # the gitlink is a release: upstream, else (unreadable) the pattern's own tags
   if list=$(tags_of "$url" 2>/dev/null); then
     SF_TAG=$(awk -v c="$SF_LINK" '$1 == c { print $2 }' <<<"$list" | sort -V | tail -1) SF_TAG_FROM=upstream
@@ -304,13 +327,13 @@ pattern_facts() {
     if [ -n "$lt" ]; then
       SF_PROBLEMS+=("$path: tag $lt exists locally but not at $url: push it (git -C $path push origin $lt)")
     else
-      SF_PROBLEMS+=("$path at $(short "$SF_LINK") is not a release tag of $url${nearest:+ (nearest: $nearest)}: release it, then tuteur upgrade $name@TAG (or tuteur upgrade $name, the newest release of its major)")
+      SF_PROBLEMS+=("$path at $(short "$SF_LINK") is not a release tag of $url${nearest:+ (nearest: $nearest)}: release it, then tuteur upgrade $name@TAG (or tuteur upgrade $name, the newest release of its major); a development repository may follow a branch instead (tuteur track $name)")
     fi
   fi
 }
 
 cmd_check() {
-  local repo="" committed="" rc=0 name path url lt n=0 registered err system p msg pf rt
+  local repo="" committed="" rc=0 name path url lt n=0 nt=0 tracked=() registered err system p msg pf rt
   while [ $# -gt 0 ]; do
     case $1 in
       -C) if [ $# -lt 2 ] || [ -z "$2" ]; then die "-C needs a repository"; fi; repo=$2; shift 2 ;;
@@ -337,14 +360,16 @@ cmd_check() {
       if [ -n "$SF_REASON" ]; then
         if [ -n "${POT:-}" ]; then
           # one note for the whole check, not one per pattern
-          [ -f "$TUTEUR_TMP/sandbox-note" ] || { touch "$TUTEUR_TMP/sandbox-note"; echo "tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags" >&2; }
+          [ -f "$TUTEUR_TMP/sandbox-note" ] || { touch "$TUTEUR_TMP/sandbox-note"; echo "tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags (or, for one that follows a branch, its clone's copy of the branch)" >&2; }
         else
-          echo "tuteur: $path: $SF_REASON (upstream unreadable: checked local tags)" >&2
+          if [ -n "$SF_BRANCH" ]; then echo "tuteur: $path: $SF_REASON (upstream unreadable: checked the clone's origin/$SF_BRANCH)" >&2
+          else echo "tuteur: $path: $SF_REASON (upstream unreadable: checked local tags)" >&2; fi
         fi
       fi
       for msg in "${SF_PROBLEMS[@]}"; do bad "$msg"; done
       [ -n "$SF_LINK" ] || continue
       n=$((n + 1))
+      if [ -n "$SF_TRACKED" ]; then nt=$((nt + 1)); tracked+=("tuteur: $SF_TRACKED"); fi
       if [ -z "$committed" ] && [ -n "$SF_FILLED" ] && [ -n "$url" ]; then
         nested "$name" "$path"
         # a pattern.nix that doesn't parse breaks every output of the flake, tuteur's app too
@@ -415,10 +440,15 @@ cmd_check() {
     fi
   done
   if [ "$rc" = 0 ] && [ -n "$PATTERNS" ]; then
-    local noun=patterns
+    local noun=patterns where="at release tags"
     [ "$n" != 1 ] || noun=pattern
-    if [ -n "$committed" ]; then echo "tuteur: $n $noun registered and at release tags"
-    else echo "tuteur: $n $noun clean and at release tags"; fi
+    if [ "$nt" -gt 0 ]; then
+      printf '%s\n' "${tracked[@]}"
+      if [ "$nt" = "$n" ]; then where="on the branches they follow"; [ "$n" != 1 ] || where="on the branch it follows"
+      else where="at release tags or on the branches they follow"; fi
+    fi
+    if [ -n "$committed" ]; then echo "tuteur: $n $noun registered and $where"
+    else echo "tuteur: $n $noun clean and $where"; fi
   fi
   return "$rc"
 }
@@ -427,6 +457,8 @@ cmd_check() {
 # the reason its upstream couldn't be read
 latest_json() {
   local url=$1 status=$2 latest=$3 major=$4 reason=$5
+  # a pattern that follows a branch has no tag: its latest is BRANCH@COMMIT
+  is_semver "$latest" || latest=-
   if [ "$status" = unknown ]; then
     [ -n "$reason" ] || reason=$(tags_error "$url")
     [ -n "$reason" ] || reason="found no release tags at $url to compare with"
@@ -466,7 +498,10 @@ pattern_json() {
   if [ "$reg" = true ]; then
     if [ -z "$SF_LINK" ]; then reason="$path is not a submodule in the index"
     elif [ -z "$url" ]; then reason="no URL in .gitmodules"
-    else IFS=$'\t' read -r -a r < <(row "$name" "$PATTERNS" "$url" "$(pattern_pin "$path" "$url" 2>/dev/null)" 2>/dev/null); fi
+    else
+      IFS=$'\t' read -r -a r < <(pattern_row "$name" "$PATTERNS" "$path" "$url" 2>/dev/null)
+      [ -z "$SF_BRANCH" ] || [ "${r[4]}" != unknown ] || reason=$(track_why "$url" "$SF_BRANCH")
+    fi
     [ -z "$reason" ] || r=("$name" "$PATTERNS" - - unknown -)
     set -- "${SF_PROBLEMS[@]}"
   else
@@ -487,17 +522,19 @@ pattern_json() {
       clean: (if $filled == "" then null else $dirt == "" end), latest: $l, problems: $ARGS.positional}' --args "$@"
 }
 
-# status_text: the table and the problems of a status/1 report on stdin
+# status_text [TRACKS]: the table and the problems of a status/1 report on stdin. TRACKS: a JSON object, each
+# pattern that follows a branch's name to its branch (status/1 has no field for it), shown in TAG
 status_text() {
-  jq -r 'def s: tostring | gsub("[\\t\\n\\r]"; " ");
+  jq -r --argjson tracks "${1:-"{}"}" 'def s: tostring | gsub("[\\t\\n\\r]"; " ");
     def latest: if .status == "current" then "current" + (if .major then "; \(.major) is a breaking version" else "" end)
+      elif .status == "outdated" and (.tag | not) then "outdated (newer signed commits)"
       elif .status == "outdated" then "\(.tag) (outdated" + (if .major then "; \(.major) is a breaking version" else "" end) + ")"
       elif .status == "untagged" then "untagged" + (if .tag then " (newest \(.tag))" else "" end)
       else "unknown" end;
     (["NAME", "PATH", "TAG", "COMMIT", "CHECKOUT", "LATEST"] | join("\t")),
     (.graft // empty | ["tuteur", "-", (.tag // "-"), ((.commit // "-")[0:7]), "-", (.latest | latest)] | map(s) | join("\t")),
     (.scions[] | [.name, .path,
-      (if .tag then .tag elif .tag_from == "upstream" then "untagged" elif .commit then "?" else "-" end),
+      (if .tag then .tag elif $tracks[.name] then "follows \($tracks[.name])" elif .tag_from == "upstream" then "untagged" elif .commit then "?" else "-" end),
       ((.commit // "-")[0:7]),
       (if .registered | not then "unregistered" elif .filled | not then "empty" elif .clean == false then "dirty"
        elif .head != .commit then "moved" else "clean" end),
@@ -555,7 +592,13 @@ cmd_status() {
   elif [ -z "$PATTERNS" ] && [ "$(jq -r .graft <<<"$report")" = null ]; then
     echo "tuteur: no patterns here (no README.md carrying tuteur's marker), and no tuteur input; tuteur add URL adds one"
   else
-    status_text <<<"$report"
+    local tracks="{}" br
+    while IFS=$'\t' read -r name path url; do
+      [ -n "$name" ] || continue
+      br=$(pattern_branch "$path")
+      [ -z "$br" ] || tracks=$(jq -c --arg n "$name" --arg b "$br" '.[$n] = $b' <<<"$tracks")
+    done < <(patterns_registered .gitmodules)
+    status_text "$tracks" <<<"$report"
   fi
 }
 

@@ -6,7 +6,8 @@
 #
 #   check    flake.lock is committed (in HEAD) and matches flake.nix; the committed state of the
 #            patterns (`tuteur check --committed`: registered, absolute URLs, inputs.self.submodules,
-#            each gitlink a release tag upstream; tuteur's workflows current); then the flake
+#            each gitlink a release tag upstream, or, for a pattern that follows a branch, a commit on
+#            that branch upstream; tuteur's workflows current); then the flake
 #            evaluates (`nix flake check --no-build`), so mkFlake's errors stop it.
 #   upgrade  tuteur upgrade; if that changed anything, commit it, then run the repo's whole `nix flake
 #            check` on the committed tree (a git flake then fetches each pattern at its new gitlink),
@@ -57,7 +58,7 @@ check() {
   fi
   bash "$here/patterns.sh" check --committed
   nix_ flake check --no-build "$FLAKE_REF" || die "the flake doesn't evaluate (above)"
-  echo "tuteur: ci check passed: $FLAKE_LOCK is committed, every pattern is at a release tag, tuteur's workflows are current, and the flake evaluates"
+  echo "tuteur: ci check passed: $FLAKE_LOCK is committed, every pattern is at a release tag or on the branch it follows, tuteur's workflows are current, and the flake evaluates"
 }
 
 upgrade() {
@@ -128,7 +129,7 @@ stale_branch() {
 # tuteur migrate print it (upstream.jq's upstream_notes: Upgrading sections first, provider text
 # cleaned and block-quoted, so a code fence it leaves open ends with the quote).
 pr_notes() {
-  local base=$1 head=$2 commit=$3 name path url ov nv ot nt j n=0
+  local base=$1 head=$2 commit=$3 name path url ov nv ot nt br j n=0
   notes() { jq -r -L "$TUTEUR_LIB" --arg base "${BASE:-the default branch}" 'include "upstream"; upstream_notes($base)' <<<"$1"; }
   local own
   own=$(own_input "$base")
@@ -143,6 +144,10 @@ pr_notes() {
     if [ -z "$ov" ] || [ -z "$nv" ] || [ "$ov" = "$nv" ]; then continue; fi
     ot=$(version_at "$url" "$ov" 2>/dev/null) || ot=""
     nt=$(version_at "$url" "$nv" 2>/dev/null) || nt=""
+    # a pattern that follows a branch (the default branch's .gitmodules): shown as BRANCH at the commit
+    br=""
+    [ -n "$nt" ] || br=$(pattern_branch "$path" "$TUTEUR_TMP/base.gitmodules")
+    if [ -n "$br" ] && valid_branch "$br" 2>/dev/null; then nt=$br; fi
     j=$(upstream_range "$name" "$(pattern_node "$url" "$ot")" "$ov" "$nv" "$ot" "$nt") || return 1
     n=$((n + 1)); notes "$j"
   done < <(patterns_registered "$TUTEUR_TMP/base.gitmodules")
@@ -236,7 +241,7 @@ pr() {
       title="[checks failing] tuteur: upgrade"
       printf '> [!WARNING]\n> **`nix flake check` fails on this branch.** The upgrade is pushed so the breakage can be read. Fix your own files on a branch made from this one: the next run force-pushes `%s`. If the provider broke something, tell its maintainers.\n\n' "$BRANCH"
     fi
-    printf 'Moved by `nix run .#tuteur upgrade` (tuteur'"'"'s own pin, and patterns behind the newest tag of their pinned major):\n\n%s\n' "${moved:-"- (see the commit)"$'\n'}"
+    printf 'Moved by `nix run .#tuteur upgrade` (tuteur'"'"'s own pin, patterns behind the newest tag of their pinned major, and patterns that follow a branch, to its newest signed commit):\n\n%s\n' "${moved:-"- (see the commit)"$'\n'}"
     if [ -n "$held" ]; then printf 'Not taken: a breaking version (a new major, or a new 0.y below 1.0) is the provider saying something breaks. Read its CHANGELOG (an **Upgrading** section, if it has one), then name it:\n\n%s\n' "$held"; fi
     if [ -n "$failing" ]; then
       printf '## Failing checks\n\n'

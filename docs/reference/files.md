@@ -11,9 +11,9 @@ The files tuteur reads and writes, and the lines in them that tuteur recognizes.
 |---|---|---|
 | `flake.nix` | Read as data. `upgrade` changes tuteur's tag, and `pot`'s. | The input named `tuteur` (else `graft`, read through 0.x) is tuteur's pin. An input named `pot`, under pot, gives mkFlake pot's library; at a version tag, `upgrade` moves it too. A top-level flake declares `inputs.self.submodules = true;`. Names no provider. |
 | `flake.lock` | Written by Nix, and by `upgrade` for tuteur's input and `pot`. | tuteur's commit and hash, pot's, and nixpkgs if you have one. No provider entries. Must be committed: `tuteur ci check` fails when it is not in `HEAD`. |
-| `.gitmodules` | Written by `git submodule add` (through `tuteur add`) and `git rm`. Read by every command. | Each pattern's path and URL. `upgrade` never changes it. |
+| `.gitmodules` | Written by `git submodule add` (through `tuteur add`) and `git rm`; `track` and `untrack` set and remove a pattern's `branch`. Read by every command. | Each pattern's path and URL, and, for a pattern that follows a branch, `branch = BRANCH` (git's own key; an opt-in for a development repository: [track](commands.md#track-and-untrack)). `upgrade` never changes it. |
 | The gitlinks | Written by `add` and `upgrade`, or by `git add .patterns/NAME`. | The pins. Each must be a gitlink (mode 160000 in `git ls-files -s`), never the pattern's files: `check` fails on a registered path tracked as files, and `add` refuses to add over one. |
-| `<dir>/<name>/` | A submodule. Filled by `git submodule update --init --recursive`, `tuteur sync`, a recursive clone, or the post-checkout hook. | The provider's whole repository at a release tag. |
+| `<dir>/<name>/` | A submodule. Filled by `git submodule update --init --recursive`, `tuteur sync`, a recursive clone, or the post-checkout hook. | The provider's whole repository at a release tag, or, for a pattern that follows a branch, at a signed commit on it. |
 | `<dir>/README.md` | Written by `add`, `sync` and `upgrade`; `check` finds the folder by its marker line, and compares its text. | The [marker README](#the-marker-readme): tuteur's rules for the patterns, and a link to each pattern's guide. Do not edit. Point your `AGENTS.md` at it. |
 | `<dir>/kits.just` | Written by `add`, `sync` and `upgrade`, and staged; compared by `check`. Only where the repository uses it (the file exists, or the top `justfile` names `<dir>/kits.just`) and the flake has `pot-kits` (`inputs.pot`). Tracked. | The [generated recipes](#kitsjust). Do not edit. |
 | `.tuteur-try` | Written by `try`, at the repository's top, and marked with intent to add; removed by `try --stop`. `check` fails while it exists. Never committed. | Makes every Nix build of a git flake read the working tree. Two `#` comment lines. See [try](commands.md#try). |
@@ -41,8 +41,11 @@ Run `git submodule update --init --recursive` (or `nix run .#tuteur sync`).
 - Read them freely. Ask before you edit one: a fix belongs in the provider. See tuteur's "Fix a provider from
   a consumer" guide: edit on a branch, test, build with it (`nix run .#tuteur -- try NAME`, then `nix run .#tuteur -- try --stop`),
   push to the provider, release, then `nix run .#tuteur upgrade NAME`.
-- `nix run .#tuteur check` fails until every pattern is clean and at a release tag, and while try is on.
-- Versions: `nix run .#tuteur outdated`.
+- `nix run .#tuteur check` fails until every pattern is clean and at a release tag (or on the branch it follows), and
+  while try is on.
+- Versions: `nix run .#tuteur outdated`. A development repository may have a pattern follow a branch's signed commits
+  instead of its releases (`nix run .#tuteur -- track NAME`, `branch = main` in `.gitmodules`); `nix run .#tuteur -- untrack NAME`
+  goes back.
 
 ## What each pattern offers
 
@@ -368,6 +371,6 @@ image with no ssh client, it takes `openssh` from Nix.
 - [lib/mk-flake.nix](../../lib/mk-flake.nix): the `pattern.nix` arguments, merging and collisions, `kit`
 - [provider/3](provider.md): the `pattern.nix` contract
 - [lib/workflows.sh](../../lib/workflows.sh): workflow ownership, the branches, paths-ignore and ssh lines
-- [lib/tools.sh](../../lib/tools.sh): `add`, `upgrade` and `.gitmodules`
+- [lib/tools.sh](../../lib/tools.sh): `add`, `upgrade`, `track`, `untrack` and `.gitmodules`
 - [lib/common.sh](../../lib/common.sh) `upstream_range`, `changelog_between`: `CHANGELOG.md` read from the
   provider, and its headings

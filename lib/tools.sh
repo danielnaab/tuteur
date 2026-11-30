@@ -1,27 +1,37 @@
 #!/usr/bin/env bash
-# tools.sh outdated|upgrade|changelog [-C REPO] [--json] [NAME[@TAG]...]
+# tools.sh outdated|upgrade|changelog|track|untrack [-C REPO] [--json] [NAME[@TAG]...]
 #
 #   outdated  for tuteur itself, an input named pot (at a version tag) and each pattern, its pinned tag,
 #             the newest tag upstream within that series (its major; below 1.0, its 0.y), and the newest
-#             of a later series (a breaking version) if there is one.
+#             of a later series (a breaking version) if there is one. A pattern that follows a branch:
+#             its commit, the branch's newest signed commit, and how far behind the branch it is.
 #   upgrade   move each named one (default: every outdated one) to TAG (default: the newest of
 #             its pinned major). Prints nothing to do when nothing is. Only NAME@TAG crosses a
 #             series. NAME `tuteur` (or `graft`) is the repo's own tuteur input: it moves first (flake.nix
 #             and flake.lock), then the new version writes its patterns README and workflows (its
-#             lib/refresh.sh). NAME `pot` moves flake.nix and flake.lock alone.
+#             lib/refresh.sh). NAME `pot` moves flake.nix and flake.lock alone. A pattern that follows a
+#             branch moves to the branch's newest SSH-signed commit (NAME@TAG is refused: tuteur untrack).
 #   changelog what upgrade would take, before taking it: each named one's (default: each outdated
 #             one's) CHANGELOG.md sections between its pinned tag and TAG (default: the newest of
 #             its pinned major), Upgrading subsections first, or its commits. Changes nothing.
+#   track NAME [BRANCH]
+#             make pattern NAME follow BRANCH (default main) instead of release tags, an opt-in for a
+#             development repository: .gitmodules' branch = BRANCH, and the gitlink at the branch's
+#             newest SSH-signed commit; staged.
+#   untrack NAME[@TAG]
+#             back to release tags: remove the branch from .gitmodules, and move to TAG (default: the
+#             newest release of the major of the newest release behind the gitlink); staged.
 #
-# All three read the repo as data. A pattern's pin is its gitlink (the commit the index records) and
+# All of them read the repo as data. A pattern's pin is its gitlink (the commit the index records) and
 # its upstream the URL in .gitmodules; its version is the highest semver tag upstream at that commit
-# (none: `untagged`). tuteur's own pin is the flake input named `tuteur` in flake.lock, else the one
+# (none: `untagged`), or, when .gitmodules gives it a branch (submodule.X.branch: tuteur track), where
+# the commit stands on that branch upstream. tuteur's own pin is the flake input named `tuteur` in flake.lock, else the one
 # named `graft` (graft v2's name, read through 0.x). A git input's ref=refs/tags/vX is the tag vX.
 #
 # Moving a pattern: refused when its checkout has uncommitted edits or sits at another commit than
 # the gitlink. An initialised pattern fetches the tag and checks it out, and the gitlink is staged
 # (git add); an uninitialised one (a CI checkout) gets the gitlink written straight into the index
-# (git update-index), which Nix builds once committed. .gitmodules is never touched.
+# (git update-index), which Nix builds once committed. .gitmodules is touched only by track and untrack.
 #
 # Only tags shaped like semver (v1.2.3 or 1.2.3) count as versions. A breaking version (a new major) is the
 # provider saying it breaks something, so nothing crosses one by itself: the default target is the
@@ -36,8 +46,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # flake.lock's node for a root input, as JSON, or nothing.
 node() { lock_node "$FLAKE_LOCK" "$1"; }
 
-# URLS: name<TAB>url for every row (tuteur's, then the patterns'), for upgrade and changelog
-declare -A URLS=() PATHS=()
+# URLS: name<TAB>url for every row (tuteur's, then the patterns'), for upgrade and changelog; TRACK: each pattern
+# that follows a branch, its branch
+declare -A URLS=() PATHS=() TRACK=()
 
 # OWN: the name of tuteur's own input (own_input: tuteur, else graft), or ""
 OWN=""
@@ -50,15 +61,31 @@ urls() {
   while IFS=$'\t' read -r name path url; do
     [ -n "$name" ] || continue
     URLS[$name]=$url PATHS[$name]=$path
+    TRACK[$name]=$(pattern_branch "$path")
+    [ -n "${TRACK[$name]}" ] || unset "TRACK[$name]"
   done < <(patterns_registered .gitmodules)
 }
 
 cmd_outdated() {
-  local rows
+  local rows tracks="{}" name path url br link lines=()
   rows=$(report)
+  urls
+  # the patterns that follow a branch: their branch, and how far behind its tip the gitlink is
+  for name in "${!TRACK[@]}"; do
+    br=${TRACK[$name]} path=${PATHS[$name]} url=${URLS[$name]}
+    link=$(gitlink "$path")
+    track_info "$path" "$url" "$br" "$link"
+    tracks=$(jq -c --arg n "$name" --arg b "$br" --arg k "$TI_BEHIND" '.[$n] = {branch: $b, behind: (if $k == "" then null else ($k | tonumber) end)}' <<<"$tracks")
+    if [ -n "$TI_ON" ]; then
+      lines+=("tuteur: $name follows $br at ${link:0:7}: $TI_BEHIND behind its tip${TI_SIGNED:+, whose newest signed commit is ${TI_SIGNED:0:7}}")
+    elif [ -n "$TI_TIP" ]; then
+      lines+=("tuteur: $name follows $br, but ${link:0:7} is not on it: tuteur upgrade $name moves it there")
+    fi
+  done
   if [ "$json" = 1 ]; then
-    jq -R -s -c 'split("\n") | map(select(length>0) | split("\t")
-      | {name:.[0], dir:.[1], pinned:.[2], latest:.[3], status:.[4], major:(if .[5]=="-" then null else .[5] end)})' <<<"$rows"
+    jq -R -s -c --argjson tracks "$tracks" 'split("\n") | map(select(length>0) | split("\t")
+      | {name:.[0], dir:.[1], pinned:.[2], latest:.[3], status:.[4], major:(if .[5]=="-" then null else .[5] end)}
+      | if $tracks[.name] and .dir != "-" then . + $tracks[.name] else . end)' <<<"$rows"
   elif [ -z "$rows" ]; then
     echo "tuteur: no patterns here (no README.md carrying tuteur's marker), and no tuteur input"
   else
@@ -66,6 +93,7 @@ cmd_outdated() {
     if grep -q $'\t[^\t]*[0-9]$' <<<"$rows"; then
       echo "BREAKING: a breaking version (a new major, or a new 0.y below 1.0), which tuteur upgrade takes only when named (NAME@TAG): read its CHANGELOG first"
     fi
+    [ ${#lines[@]} -eq 0 ] || printf '%s\n' "${lines[@]}" | LC_ALL=C sort
   fi
 }
 
@@ -128,19 +156,61 @@ move_pattern() {
   fi
 }
 
+# move_commit NAME PATH URL BRANCH COMMIT: move a pattern that follows BRANCH to COMMIT, as move_pattern: an
+# initialised one fetches the branch (its origin/BRANCH too, which check reads when the upstream can't be) and checks
+# COMMIT out; an uninitialised one gets the gitlink written; staged either way
+move_commit() {
+  local name=$1 path=$2 url=$3 br=$4 commit=$5
+  if [ -e "$path/.git" ]; then
+    git -C "$path" -c http.extraHeader= fetch -q --no-tags -- "$url" "+refs/heads/$br:refs/remotes/origin/$br" 2>/dev/null || true
+    git -C "$path" cat-file -e "$commit^{commit}" 2>/dev/null \
+      || git -C "$path" -c http.extraHeader= fetch -q --no-tags -- "$url" "$commit" \
+      || die "$name: can't fetch ${commit:0:12} ($br) from $url"
+    git -C "$path" -c advice.detachedHead=false checkout -q --detach "$commit"
+    git -C "$path" submodule update -q --init --recursive || echo "tuteur: $name: can't fill its own submodules (see above)" >&2
+    git add -- "$path"
+  else
+    git update-index --cacheinfo "160000,$commit,$path"
+  fi
+}
+
+# path_dirt NAME PATH: die when an initialised pattern has uncommitted edits (commits on a branch in it stay there)
+path_dirt() {
+  local dirt
+  [ -e "$2/.git" ] || return 0
+  dirt=$(git -C "$2" status --porcelain --untracked-files=no | head -5 | cut -c4- | paste -sd ' ' -)
+  [ -z "$dirt" ] || die "$1: uncommitted edits in $2 ($dirt); nothing changed: commit them in the provider, or git -C $2 checkout -- ."
+}
+
 cmd_upgrade() {
   local rows want=() name dir pinned latest status major target named spec plan=() held=() src="" moved_tuteur="" text path dirt inputs=()
+  declare -A TO=()
   rows=$(report)
   urls
   for spec in "$@"; do want+=("$spec"); done
   if [ ${#want[@]} -gt 0 ]; then
     for spec in "${want[@]}"; do
       cut -f1 <<<"$rows" | grep -qxF -- "${spec%%@*}" || die "no pattern (or tuteur input) named ${spec%%@*}"
+      if [[ $spec == *@* ]] && [ -n "${TRACK[${spec%%@*}]:-}" ]; then
+        die "${spec%%@*} follows ${TRACK[${spec%%@*}]}, not release tags; nothing changed: tuteur upgrade ${spec%%@*} takes the branch's newest signed commit, and tuteur untrack ${spec} goes back to a release tag"
+      fi
     done
   fi
   # Decide everything first, and check every pattern can move, before changing any file.
   while IFS=$'\t' read -r name dir pinned latest status major; do
     [ -n "$name" ] || continue
+    # a pattern that follows a branch: to the branch's newest signed commit, when that is later than the gitlink
+    if [ "$dir" != - ] && [ -n "${TRACK[$name]:-}" ]; then
+      if [ ${#want[@]} -gt 0 ] && ! printf '%s\n' "${want[@]}" | grep -qxF -- "$name"; then continue; fi
+      [ "$status" = outdated ] || continue
+      path=${PATHS[$name]}
+      track_info "$path" "${URLS[$name]}" "${TRACK[$name]}" "$(gitlink "$path")"
+      [ -n "$TI_AHEAD" ] || continue
+      path_dirt "$name" "$path"
+      TO[$name]=$TI_SIGNED
+      plan+=("$name"$'\t'"$dir"$'\t'"$pinned"$'\t'"$latest")
+      continue
+    fi
     target="" named=""
     # a later major is reported, never taken unless named
     if [ "$major" != - ] && { [ ${#want[@]} -eq 0 ] || printf '%s\n' "${want[@]}" | grep -qxF -- "$name"; }; then
@@ -155,7 +225,7 @@ cmd_upgrade() {
       # an untagged pattern (a fix not yet released) moves only to a named tag, or to the newest of
       # the major its nearest release is in
       if [ "$status" = untagged ] && [ "$target" = - ]; then
-        die "$name is at $pinned, not a release tag, and tuteur can't tell its major: name the tag (tuteur upgrade $name@TAG)"
+        die "$name is at $pinned, not a release tag, and tuteur can't tell its major: name the tag (tuteur upgrade $name@TAG); a development repository may follow a branch instead (tuteur track $name)"
       fi
     else
       [ "$status" = outdated ] || continue
@@ -174,14 +244,8 @@ cmd_upgrade() {
       tags_of "${URLS[$name]}" | awk '{ print $2 }' | grep -qxF -- "$target" \
         || die "$name: no tag $target upstream; nothing changed"
     fi
-    if [ "$dir" != - ]; then
-      path=${PATHS[$name]}
-      if [ -e "$path/.git" ]; then
-        # only uncommitted edits stop it: commits on a branch in the pattern (a fix) stay on that branch
-        dirt=$(git -C "$path" status --porcelain --untracked-files=no | head -5 | cut -c4- | paste -sd ' ' -)
-        [ -z "$dirt" ] || die "$name: uncommitted edits in $path ($dirt); nothing changed: commit them in the provider, or git -C $path checkout -- ."
-      fi
-    fi
+    # only uncommitted edits stop it: commits on a branch in the pattern (a fix) stay on that branch
+    [ "$dir" = - ] || path_dirt "$name" "${PATHS[$name]}"
     plan+=("$name"$'\t'"$dir"$'\t'"$pinned"$'\t'"$target")
   done <<<"$rows"
   # An input whose upstream couldn't be read might be behind: say so and fail, not "nothing to do".
@@ -222,7 +286,11 @@ cmd_upgrade() {
   for spec in "${plan[@]}"; do
     IFS=$'\t' read -r name dir pinned target <<<"$spec"
     [ "$dir" != - ] || continue
-    move_pattern "$name" "${PATHS[$name]}" "${URLS[$name]}" "$target"
+    if [ -n "${TO[$name]:-}" ]; then
+      move_commit "$name" "${PATHS[$name]}" "${URLS[$name]}" "${TRACK[$name]}" "${TO[$name]}"
+    else
+      move_pattern "$name" "${PATHS[$name]}" "${URLS[$name]}" "$target"
+    fi
     echo "tuteur: $name $pinned -> $target"
   done
   # the new tuteur writes its own README and workflows (its refresh.sh, its template)
@@ -247,6 +315,9 @@ cmd_changelog() {
   for spec in "$@"; do
     want+=("$spec")
     cut -f1 <<<"$rows" | grep -qxF -- "${spec%%@*}" || die "no pattern (or tuteur input) named ${spec%%@*}"
+    if [[ $spec == *@* ]] && [ -n "${TRACK[${spec%%@*}]:-}" ]; then
+      die "${spec%%@*} follows ${TRACK[${spec%%@*}]}, not release tags: tuteur changelog ${spec%%@*} shows the commits up to the branch's newest signed one"
+    fi
     if [[ $spec == *@* ]]; then is_semver "${spec#*@}" || die "${spec%%@*}: ${spec#*@} is not a version tag"; fi
   done
   entries=$(mktemp -p "$TUTEUR_TMP")
@@ -267,7 +338,15 @@ cmd_changelog() {
     fi
     [ "$status" != unknown ] || unknown=1
     j=null
-    if [ "$status" != untagged ] && [ "$status" != unknown ] && newer "$pinned" "$target"; then
+    if [ "$dir" != - ] && [ -n "${TRACK[$name]:-}" ]; then
+      # a pattern that follows a branch: the commits up to the branch's newest signed one
+      if [ "$status" = outdated ]; then
+        rev=$(gitlink "${PATHS[$name]}")
+        track_info "${PATHS[$name]}" "${URLS[$name]}" "${TRACK[$name]}" "$rev"
+        echo "tuteur: reading what changed upstream in $name" >&2
+        j=$(upstream_range "$name" "$(pattern_node "${URLS[$name]}" "${TRACK[$name]}")" "$rev" "$TI_SIGNED" "" "${TRACK[$name]}") || exit 1
+      fi
+    elif [ "$status" != untagged ] && [ "$status" != unknown ] && newer "$pinned" "$target"; then
       echo "tuteur: reading what changed upstream in $name" >&2
       if [ "$dir" = - ]; then
         n=$(node "$name"); rev=$(jq -r '.locked.rev // empty' <<<"$n")
@@ -302,13 +381,103 @@ cmd_changelog() {
   [ -z "$unknown" ] || exit 1
 }
 
+# pin_words PATH URL COMMIT: a pattern's commit as a person reads it: its release tag and commit, or the commit
+pin_words() {
+  local v
+  v=$(version_at "$2" "$3" 2>/dev/null) || v=""
+  if [ -n "$v" ]; then echo "$v (${3:0:7})"; else echo "${3:0:7}"; fi
+}
+
+# after_move: what upgrade does once a pattern moved: this tuteur's README (a moved pattern may have gained or dropped
+# its USING.md), and the patterns' recipes (kits.just) from the repository's own app
+after_move() {
+  bash "$here/patterns-readme.sh" write "$PATTERNS" "$TUTEUR_RUN"
+  [ -z "${TUTEUR_IN_REPO:-}" ] || kits_just_write
+}
+
+# track NAME [BRANCH]: the pattern follows BRANCH (default main): .gitmodules' branch, and the gitlink at the
+# branch's newest SSH-signed commit (first-parent from the tip; a GitHub merge commit carries none), staged
+cmd_track() {
+  local name=${1:-} br=${2:-main} path url sec link g target
+  if [ $# -lt 1 ] || [ $# -gt 2 ]; then bad_arg "track takes a pattern's name, and a branch (default main)"; fi
+  urls
+  [ -n "${PATHS[$name]:-}" ] || die "no pattern named $name (tuteur track moves patterns; tuteur's own input and pot are flake inputs: their url in $FLAKE_NIX names a branch or a tag)"
+  path=${PATHS[$name]} url=${URLS[$name]}
+  valid_branch "$br" || die "$br is not a branch name tuteur follows; nothing changed"
+  [ "${TRACK[$name]:-}" != "$br" ] || die "$name follows $br already; nothing changed: tuteur upgrade $name takes its newest signed commit"
+  sec=$(submodule_section "$path")
+  [ -n "$sec" ] || die "$path is not in .gitmodules; nothing changed"
+  link=$(gitlink "$path")
+  [ -n "$link" ] || die "$path is not a submodule in the index; nothing changed"
+  path_dirt "$name" "$path"
+  g=$(branch_fetch "$url" "$br") || die "$name: can't read $br at $url (above); nothing changed"
+  target=$(newest_signed "$g" refs/tuteur/tip) \
+    || die "$name: no SSH-signed commit among the newest $TRACK_MAX on $br's first-parent line at $url; nothing changed: tuteur follows a branch only at signed commits"
+  git config -f .gitmodules "submodule.$sec.branch" "$br"
+  git add -- .gitmodules
+  move_commit "$name" "$path" "$url" "$br" "$target"
+  echo "tuteur: $name follows $br: $(pin_words "$path" "$url" "$link") -> $br@${target:0:7}"
+  after_move
+  echo "tuteur: next: commit (.gitmodules and the gitlink); tuteur untrack $name goes back to release tags"
+}
+
+# untrack NAME[@TAG]: back to release tags: the branch out of .gitmodules, the gitlink at TAG (default: the newest
+# release of the major of the newest release behind it), staged
+cmd_untrack() {
+  local spec=${1:-} name tag="" path url sec link br list g t c near=""
+  [ $# -eq 1 ] || bad_arg "untrack takes a pattern's name (NAME, or NAME@TAG)"
+  name=${spec%%@*}
+  if [[ $spec == *@* ]]; then tag=${spec#*@}; is_semver "$tag" || die "$name: $tag is not a version tag"; fi
+  urls
+  [ -n "${PATHS[$name]:-}" ] || die "no pattern named $name"
+  path=${PATHS[$name]} url=${URLS[$name]}
+  br=${TRACK[$name]:-}
+  [ -n "$br" ] || die "$name follows no branch: it is pinned to release tags already (tuteur upgrade $name@TAG moves it)"
+  sec=$(submodule_section "$path")
+  link=$(gitlink "$path")
+  path_dirt "$name" "$path"
+  list=$(tags_of "$url") || die "$name: can't list $url's tags (above); nothing changed"
+  [ -n "$list" ] || die "$name: $url has no release tags; nothing changed"
+  if [ -n "$tag" ]; then
+    awk -v t="$tag" '$2 == t { f = 1 } END { exit !f }' <<<"$list" || die "$name: no tag $tag upstream; nothing changed"
+  else
+    # the newest release behind the gitlink, upstream (the branch's history), else in the pattern's clone
+    if [ -n "$link" ] && g=$(branch_fetch "$url" "$br" 2>/dev/null) && git -C "$g" cat-file -e "$link^{commit}" 2>/dev/null; then :
+    elif [ -n "$link" ] && [ -e "$path/.git" ] && git -C "$path" cat-file -e "$link^{commit}" 2>/dev/null; then g=$path
+    else g=""; fi
+    if [ -n "$g" ]; then
+      while read -r c t; do
+        git -C "$g" cat-file -e "$c^{commit}" 2>/dev/null || continue
+        git -C "$g" merge-base --is-ancestor "$c" "$link" 2>/dev/null || continue
+        if [ -z "$near" ] || newer "$near" "$t"; then near=$t; fi
+      done <<<"$list"
+    fi
+    [ -n "$near" ] || die "$name: no release tag behind ${link:0:7}, so tuteur can't tell its major; nothing changed: name the tag (tuteur untrack $name@TAG)"
+    tag=$near
+    while read -r c t; do
+      [ "$(major_of "$t")" = "$(major_of "$near")" ] || continue
+      # spelled like the release behind it (with or without the v)
+      if [[ $near == v* ]]; then [[ $t == v* ]] || continue; else [[ $t != v* ]] || continue; fi
+      if newer "$tag" "$t"; then tag=$t; fi
+    done <<<"$list"
+  fi
+  git config -f .gitmodules --unset "submodule.$sec.branch"
+  git add -- .gitmodules
+  move_pattern "$name" "$path" "$url" "$tag"
+  echo "tuteur: $name follows no branch: $br@${link:0:7} -> $tag"
+  after_move
+  echo "tuteur: next: commit (.gitmodules and the gitlink)"
+}
+
 sub=${1:-}; shift || true
 usage() {
   case $sub in
     outdated) echo "usage: tuteur outdated [-C REPO] [--json]" ;;
     upgrade) echo "usage: tuteur upgrade [-C REPO] [NAME[@TAG]...]" ;;
     changelog) echo "usage: tuteur changelog [-C REPO] [--json] [NAME[@TAG]...]" ;;
-    *) echo "usage: tuteur outdated|upgrade|changelog [-C REPO] [--json] [NAME[@TAG]...]" ;;
+    track) echo "usage: tuteur track [-C REPO] NAME [BRANCH]" ;;
+    untrack) echo "usage: tuteur untrack [-C REPO] NAME[@TAG]" ;;
+    *) echo "usage: tuteur outdated|upgrade|changelog|track|untrack [-C REPO] [--json] [NAME[@TAG]...]" ;;
   esac
 }
 # an argument this command doesn't take: say which, and how to call it
@@ -317,19 +486,21 @@ repo="" json=0 args=()
 while [ $# -gt 0 ]; do
   case $1 in
     -C) if [ $# -lt 2 ] || [ -z "$2" ]; then bad_arg "-C needs a repository"; fi; repo=$2; shift 2 ;;
-    --json) [ "$sub" != upgrade ] || bad_arg "upgrade has no --json"; json=1; shift ;;
+    --json) case $sub in upgrade|track|untrack) bad_arg "$sub has no --json" ;; esac; json=1; shift ;;
     --) shift ;;   # a second `--` after nix run's: nothing to read
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^# All of them read/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     -*) bad_arg "unknown option $1" ;;
     *) [ "$sub" != outdated ] || bad_arg "outdated takes no names: it lists tuteur and every pattern"; args+=("$1"); shift ;;
   esac
 done
 locate "$repo"
 # upgrade moves the patterns try reads, and refuses a pattern with marked files: one state at a time
-if [ "$sub" = upgrade ] && [ -n "$(try_state)" ]; then die "tuteur try is on; nothing changed: tuteur try --stop first"; fi
+case $sub in upgrade|track|untrack) [ -z "$(try_state)" ] || die "tuteur try is on; nothing changed: tuteur try --stop first" ;; esac
 case $sub in
   outdated) cmd_outdated ;;
   upgrade) cmd_upgrade "${args[@]}" ;;
   changelog) cmd_changelog "${args[@]}" ;;
-  *) die "usage: tuteur outdated|upgrade|changelog [-C REPO] [--json] [NAME[@TAG]...]" ;;
+  track) cmd_track "${args[@]}" ;;
+  untrack) cmd_untrack "${args[@]}" ;;
+  *) die "usage: tuteur outdated|upgrade|changelog|track|untrack [-C REPO] [--json] [NAME[@TAG]...]" ;;
 esac
