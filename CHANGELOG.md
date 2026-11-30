@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+A minor version (0.4.0): patterns may follow a branch. Nothing changes for a pattern without one.
+
+- **A pattern may follow a branch, an opt-in for a development repository.** `branch = main` in the pattern's
+  `.gitmodules` entry (git's own key) makes `check` and `ci check` accept a gitlink reachable from that branch
+  upstream (fetched like tags, into a bare repository of tuteur's own; the clone's `origin/BRANCH` when the
+  upstream can't be read), still registered, filled and clean: `tuteur: nk follows main at 3c1d2e9, 3 behind`.
+  `upgrade NAME` (and the weekly upgrade) moves it to the newest commit on the branch's first-parent line that
+  carries an SSH signature, passing over an unsigned tip such as a GitHub merge commit; `upgrade NAME@TAG` is
+  refused. `outdated` shows `BRANCH@COMMIT` and how far behind the branch it is (`--json`: `branch`, `behind`);
+  `changelog` lists the commits; `status` shows `follows BRANCH`, and status/1 is unchanged (`tag` null). tuteur
+  only looks for a signature: pot verifies the signer
+  ([track and untrack](docs/reference/commands.md#track-and-untrack),
+  [decision](docs/decisions.md#a-development-repository-may-follow-a-branch)).
+- **`tuteur track NAME [BRANCH]`** (default `main`) sets the branch and moves the pattern to its newest signed
+  commit; **`tuteur untrack NAME[@TAG]`** removes it and moves to the newest release of the major behind the
+  gitlink (or `TAG`). Both stage `.gitmodules` and the gitlink.
+- The marker README says so (two lines), so `tuteur upgrade` of tuteur rewrites it; tuteur's workflows are
+  unchanged. `check`'s "not a release tag" message and `upgrade`'s "can't tell its major" end with the way to
+  follow a branch; `ci check`'s success line and the upgrade PR's body name followed branches.
+- tuteur's own input and `pot` are flake inputs: tuteur never insisted they sit at a tag (one at a branch shows
+  as `untagged` in `outdated`, and `upgrade` leaves it), so nothing changes for them; `nix flake update` moves one
+  that names a branch.
+- **Tests:** `track` (scratch providers signing with a throwaway SSH key): `track` skips an unsigned merge at the
+  tip; `check` and `check --committed` pass on the branch, fail off it and on a dirty pattern; status/1 still
+  validates; `outdated` counts commits behind; `upgrade` passes over an unsigned tip, fills no pattern in CI,
+  refuses `NAME@TAG`; `untrack` goes back to the tag; a pattern without a branch keeps the tag rule.
+
 ## v0.3.1 - 2026-11-28
 
 A patch: the weekly upgrade takes it by itself.
