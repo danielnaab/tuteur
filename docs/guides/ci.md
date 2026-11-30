@@ -295,12 +295,12 @@ a push; its findings are warnings in the job's log.
 
 1. Write `.forgejo/allowed_signers`: one line per key, `PRINCIPAL KEYTYPE KEY`, as `ssh-keygen -Y verify` reads
    it. The principal's class follows its last `@`: `daniel@person` for a hardware key, `daniel@routine` for an
-   everyday key, `agent@platform-vm` for a host agent's key.
+   everyday key, `agent@oak` for a host agent's key (a short label for the host, not its hostname).
 
    ```
    daniel@person sk-ssh-ed25519@openssh.com AAAAGnNr...
    daniel@routine ssh-ed25519 AAAAC3Nz...
-   agent@platform-vm ssh-ed25519 AAAAC3Nz...
+   agent@oak ssh-ed25519 AAAAC3Nz...
    ```
 
 2. Commit it signed with the `@person` key, and copy `template/.forgejo/workflows/tuteur-signers.yaml` (at the

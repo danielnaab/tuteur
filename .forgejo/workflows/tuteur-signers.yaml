@@ -1,6 +1,6 @@
 # managed by tuteur: https://github.com/danielnaab/tuteur (delete this line to keep your own edits)
 # tuteur's signer check, report-only: who signed each commit a push brings to the default branch, and each
-# tag, against the repo's .forgejo/allowed_signers (principals daniel@person, daniel@routine, agent@HOST).
+# tag, against the repo's .forgejo/allowed_signers (principals daniel@person, daniel@routine, agent@LABEL).
 # An agent's signature needs a Pot-Run: trailer; grants, the signers file and agent instructions need a
 # @person key. Tags report the verified signer (any class) and forge push actor, not release permission.
 # Copy to .forgejo/workflows/. The step itself is `nix run .#tuteur ci signers` (tuteur's lib/ci.sh)

@@ -573,7 +573,7 @@ tuteur: release v1.0.0: pass
   push brought against `.forgejo/allowed_signers` as `BEFORE` had it, so a push cannot vouch for itself. A tag, a
   new branch, or a force-push whose old commit is not in the checkout (itself a finding) reads the file from
   `SIGNERS_REF` (the workflow fetches the default branch there), else from `AFTER`; the summary says which. A principal's class is what follows its last `@`:
-  `daniel@person` (a person's hardware key), `daniel@routine` (a person's everyday key), `agent@HOST` (a host
+  `daniel@person` (a person's hardware key), `daniel@routine` (a person's everyday key), `agent@LABEL` (a host
   agent's key). Each finding is a `::warning::tuteur signers: …` line:
   - a commit whose signature does not verify against the file: unsigned, `signed by a key not in
     .forgejo/allowed_signers`, a bad, expired or revoked signature;
