@@ -297,7 +297,7 @@ pr() {
 # The signers file is .forgejo/allowed_signers as BEFORE had it, so a push can't vouch for itself. A tag, a new
 # branch, or a force-push whose old commit is gone reads it from SIGNERS_REF (the workflow fetches the default
 # branch there), else from AFTER, and says so. Its principals name a class after the last @: daniel@person (a person's
-# hardware key), daniel@routine (a person's everyday key), agent@HOST (a host agent's key); any other principal
+# hardware key), daniel@routine (a person's everyday key), agent@LABEL (a host agent's key); any other principal
 # is a known signer of no class. Rules, per commit BEFORE..AFTER (a new branch: the newest $TUTEUR_SIGNERS_MAX):
 #   - a signature that verifies against the file (%G? G), else reported: unsigned, unknown key, bad, ...;
 #   - an agent@ signature carries a Pot-Run: trailer;
@@ -340,7 +340,7 @@ signers_report() {
   fi
   file=$(mktemp -p "$TUTEUR_TMP")
   if ! git show "$base:$TUTEUR_SIGNERS_FILE" > "$file" 2>/dev/null; then
-    echo "::warning::tuteur signers: no $TUTEUR_SIGNERS_FILE at ${base:0:12}: every signature is unknown. Commit one (principals daniel@person, daniel@routine, agent@HOST)."
+    echo "::warning::tuteur signers: no $TUTEUR_SIGNERS_FILE at ${base:0:12}: every signature is unknown. Commit one (principals daniel@person, daniel@routine, agent@LABEL)."
     : > "$file"
   fi
   local g=(git -c "gpg.ssh.allowedSignersFile=$file" -c core.hooksPath=/dev/null -c core.fsmonitor=false)

@@ -579,7 +579,7 @@ archive_hash() {
 }
 
 # signer_class PRINCIPAL: the class an allowed_signers principal names after its last @: person (a person's hardware
-# key, daniel@person), routine (a person's everyday key), agent (agent@HOST), other (a known signer of no class), none
+# key, daniel@person), routine (a person's everyday key), agent (agent@LABEL), other (a known signer of no class), none
 signer_class() {
   case $1 in
     "") echo none ;; *@person) echo person ;; *@routine) echo routine ;; agent@*) echo agent ;; *) echo other ;;
