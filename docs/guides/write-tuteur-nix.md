@@ -110,7 +110,7 @@ their flake, with no Nix code of theirs: one `pattern.nix` at the top of your re
 
    For a flake in a subdirectory, `try` prints `'path:DIR#…'` commands and changes nothing: a `path:` flake
    reads its working tree on every build. If `nix run .#tuteur` fails (your `pattern.nix` does not parse, say),
-   run `nix run github:danielnaab/tuteur/v0.4.0 -- try -C .` instead.
+   run `nix run github:danielnaab/tuteur/v0.4.1 -- try -C .` instead.
 
 5. Check the contract in your own flake ([below](#check-the-contract-before-you-tag)), and run
    `nix flake check` there.
@@ -142,7 +142,7 @@ So evaluate `pattern.nix` in your own flake, the way a consumer does, and assert
 ```nix
 {
   inputs.self.submodules = true;
-  inputs.tuteur.url = "github:danielnaab/tuteur/v0.4.0";
+  inputs.tuteur.url = "github:danielnaab/tuteur/v0.4.1";
   outputs = { self, tuteur, ... }@inputs: tuteur.lib.mkFlake {
     inherit inputs;
     perSystem = { pkgs, lib, system, patterns, ... }:

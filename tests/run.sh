@@ -1197,7 +1197,7 @@ stub_pr() {
   rm -f "$port"
   nix run "$np#python3" -- "$src/tests/stub-api.py" "$port" "$work/$1.auth" "$work/$1.req" "${2:-/nonexistent}" ${3:+"$3"} & stub=$!
   for _ in $(seq 100); do [ -s "$port" ] && break; sleep 0.1; done
-  ci_ API="http://127.0.0.1:$(cat "$port")" WEB=x BASE=main BRANCH=patterns/upgrade PR_TOKEN=s3cret \
+  ci_ API="http://127.0.0.1:$(cat "$port")" WEB=x BASE="${PR_BASE-main}" GITHUB_REF_NAME=main BRANCH=patterns/upgrade PR_TOKEN=s3cret \
     pr > "$work/$1.out" 2>&1 || rc=$?
   echo "$rc" > "$work/$1.rc"
   kill "$stub" 2>/dev/null || true
@@ -1283,6 +1283,10 @@ EOF2
   stub_pr pr1
   expect "ci pr: opens the PR for a branch that moves a gitlink (and the README with it)" grep -q "http://stub/pulls/1" "$work/pr1.out"
   expect "with the token in a header" grep -qx "POST token s3cret" "$work/pr1.auth"
+  # a schedule event's payload has no repository, so the workflow's BASE is empty: the run's branch (the default)
+  PR_BASE='' stub_pr pr1b
+  expect "ci pr: BASE empty (a schedule), the PR's base is GITHUB_REF_NAME" \
+    jq -e 'select(.method=="POST") | .body.base == "main"' "$work/pr1b.req"
   out=$(post_body pr1)
   expect "the body lists the move" has "- pa v1.1.0 -> v1.2.0"
   expect "and the major not taken" holds "- pa: v2.0.0 is a breaking version (new major, or new 0.y)"

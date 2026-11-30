@@ -25,7 +25,7 @@
 #            lines and a summary. Reads only git objects and the signers file as data; runs nothing
 #            from the repo.
 #   pr       open a PR from $BRANCH into $BASE, or retitle the open one (the push updated it).
-#            Needs API, WEB, BASE, BRANCH and PR_TOKEN. Run it in a job of its own, checked out at
+#            Needs API, WEB, BASE (else GITHUB_REF_NAME), BRANCH and PR_TOKEN. Run it in a job of its own, checked out at
 #            the default branch: then it runs the tuteur that branch pins and never evaluates the
 #            upgraded flake. Opening a PR runs the repo's pull_request workflows from the PR's head
 #            with the repo's secrets, and the branch was written by code nobody has reviewed yet: so
@@ -166,6 +166,9 @@ migrate_ref() {
 pr() {
   local v head changes out code number line path d ok workflows="" other="" compare meta om nm base_lock head_lock tuteur_moved own notes body req
   local moved="" held="" failing="" title readme_ok
+  # A schedule event's payload has no repository, so the workflow's BASE (the default branch, from it) is empty;
+  # a scheduled run runs on the default branch, which the runner names in GITHUB_REF_NAME.
+  BASE=${BASE:-${GITHUB_REF_NAME:-}}
   for v in API WEB BASE BRANCH PR_TOKEN; do [ -n "${!v:-}" ] || die "$v is not set"; done
   git fetch -q --no-tags origin "refs/heads/$BRANCH" || die "can't fetch $BRANCH"
   head=$(git rev-parse FETCH_HEAD)
