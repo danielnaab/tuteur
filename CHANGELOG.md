@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.1 - 2026-11-30
+
+### Fixed
+
+- **The weekly PR opens from a schedule.** Forgejo's schedule event carries no repository, so the workflow's `BASE`
+  (`github.event.repository.default_branch`) was empty and `tuteur ci pr` stopped with "BASE is not set" after
+  `ci upgrade` had pushed `patterns/upgrade` (daniel/assistant, 2026-11-30). `ci pr` now falls back to
+  `GITHUB_REF_NAME`, the branch a scheduled run runs on (the default). Consumers get it with tuteur's pin; the
+  workflow is unchanged.
+
 ## v0.4.0 - 2026-11-30
 
 A minor version (0.4.0): patterns may follow a branch. Nothing changes for a pattern without one.
