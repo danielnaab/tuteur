@@ -175,6 +175,15 @@ It needs `jq`. A newer major version does not make it fail: that pin's status st
 - **From outside the repository.** `outdated`, `changelog`, `upgrade` and `migrate` also run from tuteur's
   own flake, with `-C` ([Commands](../reference/commands.md#the-tuteur-command)).
 
+### Follow a branch instead (a development repository)
+
+A repository where you develop the providers themselves may take each one's `main` as it lands:
+`nix run .#tuteur -- track NAME` sets `branch = main` in `.gitmodules` and moves the pattern to `main`'s newest
+signed commit; commit both. From then on `upgrade` (and the weekly upgrade) moves it to the newest signed commit,
+and `outdated` says how far behind `main` it is. `nix run .#tuteur -- untrack NAME` goes back to the newest release
+([track and untrack](../reference/commands.md#track-and-untrack)). Keep release tags in any repository others
+depend on.
+
 ### Cross a major version
 
 tuteur never takes a new major version unless you name it, `upgrade NAME@TAG`, on a branch. The steps are in

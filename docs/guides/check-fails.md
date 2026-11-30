@@ -217,6 +217,8 @@ deleted upstream. `nearest` is `git describe` of the commit.
 - Once the provider has released the fix: `nix run .#tuteur upgrade NAME@v1.0.1` (that release), or
   `nix run .#tuteur upgrade NAME` (the newest release in the major of the nearest tag). Then commit.
 - To go back to the last release instead: `nix run .#tuteur upgrade NAME@v1.0.0`, and commit.
+- In a development repository that takes the provider's `main` as it lands: `nix run .#tuteur -- track NAME`
+  ([Follow a branch instead](upgrade.md#follow-a-branch-instead-a-development-repository)), and commit.
 
 If the pattern's commit was never pushed to the provider, `nix run .#tuteur` cannot even evaluate (Nix fails with
 `Cannot find Git revision …`, below). Run tuteur from its own flake instead:
@@ -224,8 +226,20 @@ If the pattern's commit was never pushed to the provider, `nix run .#tuteur` can
 
 If a line before it says `(upstream unreadable: checked local tags)`, tuteur could not reach the provider, and
 compared with the pattern's local tags. Fix the access, and run the check again. Inside a `pot` run, the line is
-`tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags`: run
+`tuteur: upstream tags are not reachable from this pot run: checked each pattern's local tags (or, for one that follows a branch, its clone's copy of the branch)`: run
 `tuteur check` on the host to compare with upstream ([Commands](../reference/commands.md#check)).
+
+### tuteur: .patterns/NAME at abc1234 is not on main of URL, the branch it follows: …
+
+The pattern follows a branch (`branch = main` in `.gitmodules`), and its gitlink is not reachable from that
+branch's tip upstream: a commit on another branch, an unpushed fix, or a branch rewritten upstream.
+
+- `nix run .#tuteur upgrade NAME` moves it to the branch's newest signed commit. Then commit.
+- `nix run .#tuteur -- untrack NAME` goes back to the newest release. Then commit.
+
+The variant `… follows main, which can't be read at URL, nor in the pattern's clone: …` means tuteur could reach
+neither the provider nor a copy of the branch in the pattern's clone (`origin/main`): fix the access, or fill the
+pattern (`git submodule update --init -- .patterns/NAME`), and run the check again.
 
 ### tuteur: .patterns/NAME: tag vX.Y.Z exists locally but not at URL: push it …
 

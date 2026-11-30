@@ -38,6 +38,10 @@ shows how they map to git and Nix. For why tuteur works this way, see [Decisions
   time, and never records it.
 - **At a release:** a pattern is at a release when its gitlink is the commit of a version tag. `tuteur check`
   fails on a pattern that is not, so an unreleased fix cannot merge by accident.
+- **Following a branch:** a development repository, one that takes its providers' work as soon as it lands, may
+  have a pattern follow a branch instead: `branch = main` in its `.gitmodules` entry (`tuteur track NAME`). Its
+  gitlink must then be a commit on that branch upstream, and `upgrade` moves it to the branch's newest signed
+  commit. It is an opt-in: a repository that others depend on, or that deploys, stays on release tags.
 - **tuteur's own pin:** a consumer also pins tuteur, as an ordinary flake input, `inputs.tuteur` (or
   `inputs.graft`, graft's name, which tuteur reads through 0.x), in `flake.lock`. It moves the same way as the
   patterns. So does a consumer's `inputs.pot`, when it has one at a version tag.
@@ -51,7 +55,7 @@ shows how they map to git and Nix. For why tuteur works this way, see [Decisions
 - **Sync:** `tuteur sync` fills empty patterns (`git submodule update --init --recursive`), writes the marker README, and
   refreshes tuteur's workflows. It never moves a pin.
 - **Check:** `tuteur check` fails unless every pattern is registered, filled, clean, checked out at its gitlink,
-  and at a release.
+  and at a release (or on the branch it follows).
 - **Upgrade:** a pin moves to a newer tag; within its series unless a person names a breaking version. In CI,
   the consumer's checks run on the result in a pull request, and a person merges it. tuteur's own pin moves
   first, so the rest of the upgrade runs the new version.

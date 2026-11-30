@@ -23,7 +23,8 @@ merge it or fix it.
   pull request's author. A user-level secret covers all that user's repositories.
 - To make your own checks a required status, see
   [Make a pattern's checks gate your merges](gate-merges.md). `tuteur-check.yaml` checks only that the patterns
-  are registered, clean and at release tags, and that the flake evaluates.
+  are registered, clean and at release tags (or, for a pattern that follows a branch, on that branch), and that the
+  flake evaluates.
 - The commands assume `flake.nix` at the repository's top. For a flake in a subdirectory, run
   `nix run 'path:DIR#tuteur'` for `nix run .#tuteur`; tuteur's workflows find the subdirectory themselves
   ([Keep private files out of the Nix store](flake-in-a-subdirectory.md)). In zsh, quote flake references
@@ -255,7 +256,7 @@ it. A status `unknown` means that tuteur cannot read the provider's repository.
   Forgejo starts workflows for. It runs `tuteur check --committed` (registered patterns, absolute URLs, gitlinks
   at version tags, tuteur's workflows), which needs no filled patterns, then `nix flake check --no-build`, so the
   whole flake must evaluate. It ends
-  `tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag, tuteur's workflows are current, and the flake evaluates`. When it fails, see
+  `tuteur: ci check passed: flake.lock is committed, every pattern is at a release tag or on the branch it follows, tuteur's workflows are current, and the flake evaluates`. When it fails, see
   [`tuteur check` fails](check-fails.md). To skip it for pushes that change only some paths, add a
   `paths-ignore` line ([Files](../reference/files.md#the-paths-ignore-line)).
 - **Run the steps yourself.** On GitHub, or to test, run the same commands from the top of a fresh clone

@@ -19,6 +19,9 @@ One named flake input besides its own is in scope: a consumer's `pot` input, whi
 rule as a pattern ([Two repositories](#two-repositories-tuteur-produces-kits-pot-runs-them)). tuteur is no
 general input updater.
 
+A pattern that follows a branch stays in scope: the branch is git's own `.gitmodules` key, and the rule is git's
+reachability, beside the tag comparison ([A development repository may follow a branch](#a-development-repository-may-follow-a-branch)).
+
 Until v2.13.0 this section read "Nix, a copy, a diff and a tag comparison": the copy and the diff went with
 copy mode ([below](#pin-with-git-submodules-let-providers-wire-themselves)). From graft v2.14.0 to v2.22.0 it read
 "Nix, git submodules, a tag comparison, and a sandbox policy": the sandbox, pot, went to its own repository in
@@ -77,6 +80,23 @@ tuteur never crosses a breaking version by itself: a new major version, or, belo
 Cargo reads semver: 0.3.1 moves to 0.3.4 by itself, never to 0.4.0). A provider declares a break with one, and
 says what to do in its CHANGELOG. The weekly upgrade continues to take fixes, and the break waits for a person.
 tuteur's own pin and a consumer's `pot` input follow the same rule.
+
+## A development repository may follow a branch
+
+A repository where an ecosystem is developed (potting-shed, for tuteur's own providers) wants each provider's
+`main` as soon as it lands, without a release in between. Such a pattern names its branch in `.gitmodules`
+(`branch = main`, the key `git submodule update --remote` reads); `check` accepts a gitlink reachable from that
+branch upstream, still filled, clean and at its gitlink; `upgrade` moves it to the newest commit on the branch's
+first-parent line that carries an SSH signature. A merge commit that GitHub's button made carries none, so a
+provider whose consumers follow its branch keeps `main` signed (fast-forward merges). tuteur only looks for a
+signature: who may sign is the root's to say, and [pot](https://github.com/danielnaab/pot) verifies it when it
+accepts a pin move. It is opt-in per pattern; without `branch`, a pattern keeps the tag rule, and a repository
+that others depend on stays on release tags.
+
+`tuteur track NAME [BRANCH]` and `tuteur untrack NAME[@TAG]` switch, rather than a flag on `upgrade`: a switch
+edits `.gitmodules`, which `upgrade` never does, and is a person's decision, like a breaking version.
+`upgrade NAME@TAG` on a pattern that follows a branch is refused, not taken as an untrack: a tag named by habit
+should not end the following silently.
 
 ## tuteur hands text to agents, and never runs one
 

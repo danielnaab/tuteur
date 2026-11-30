@@ -76,7 +76,9 @@ provider as a branch. `tuteur check` keeps the unreleased fix from merging; when
 git submodules give you a pinned clone. tuteur adds what makes them a dependency you can maintain:
 
 - **Release-tag pins, checked.** `tuteur add` and `tuteur upgrade` move a pattern only to a semver tag, and
-  `tuteur check` fails on a pattern that is dirty, away from its gitlink, or on an unreleased commit.
+  `tuteur check` fails on a pattern that is dirty, away from its gitlink, or on an unreleased commit. A
+  development repository may instead have a pattern follow a branch's signed commits (`tuteur track NAME`), and
+  `check` then holds it to that branch.
 - **A provider fix, tried in place.** `tuteur try` makes your builds use a pattern's uncommitted edits, which a
   git flake otherwise ignores, and says what each build will see and how to make new files visible;
   `tuteur try --stop` undoes it.
