@@ -375,7 +375,7 @@ cmd_check() {
         # a pattern.nix that doesn't parse breaks every output of the flake, tuteur's app too
         if pf=$(provider_file "$path") && ! err=$(nix_ eval --impure --expr "builtins.isFunction (import $(pwd -P)/$pf)" 2>&1); then
           echo "$err" | tail -5 >&2
-          bad "$pf doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- $path), or from outside: nix run github:danielnaab/tuteur/v0.3.1 -- upgrade -C . $name@TAG"
+          bad "$pf doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- $path), or from outside: nix run github:danielnaab/tuteur/v0.4.0 -- upgrade -C . $name@TAG"
         fi
         # graft v2's provider file alone: tuteur reads it no more, so the provider's tools, checks and kit are gone
         if ! provider_file "$path" >/dev/null && [ -f "$path/graft.nix" ]; then

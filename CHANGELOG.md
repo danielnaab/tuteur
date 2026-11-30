@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 - 2026-11-30
 
 A minor version (0.4.0): patterns may follow a branch. Nothing changes for a pattern without one.
 
