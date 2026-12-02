@@ -23,10 +23,10 @@ unchanged (`tests/run.sh own` proves it).
 | `lib/refresh.sh` | What `sync` writes, and what an older tuteur's `upgrade` runs of this version ([below](#the-version-crossing-interface)). |
 | `lib/migrate.sh`, `lib/migrate.jq` | `migrate`. |
 | `lib/ci.sh`, `lib/upstream.jq` | `ci`, and the provider text in the pull request. |
-| `lib/release.sh` | `release verify`. |
+| `lib/release.sh` | `release verify` and `release check`. |
 | `lib/workflows.sh` | tuteur's workflow files. |
 | `template/` | What `nix flake init -t` writes. Its workflows are the copies that consumers must match. |
-| `contracts/` | tuteur's contracts: [status/1](../contracts/status-1.md) and [release/1](../contracts/release-1.md), their schemas and fixtures. |
+| `contracts/` | tuteur's contracts: [status/1](../contracts/status-1.md), [release/1](../contracts/release-1.md) and [release-check/1](../contracts/release-check-1.md), their schemas and fixtures. |
 | `dev/flake.nix` | Development-only inputs (knowledge-base-kit, pot) and the docs check, kept out of tuteur's lock and so out of consumers' locks. |
 | `tests/run.sh`, `tests/stub-api.py` | The end-to-end test, and a stub of Forgejo's API. |
 | `tests/fixtures.sh` | The repositories that a guide is read against. |

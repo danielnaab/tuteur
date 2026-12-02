@@ -22,6 +22,12 @@ general input updater.
 A pattern that follows a branch stays in scope: the branch is git's own `.gitmodules` key, and the rule is git's
 reachability, beside the tag comparison ([A development repository may follow a branch](#a-development-repository-may-follow-a-branch)).
 
+A provider's own releases are in scope as reads: `release verify` checks a pushed tag, and `release check` the rules
+a commit meets before it is tagged (its changelog section, its version, descent from the previous tag, git's
+reachability). Both read git objects and tags only. `release check` prints the `git tag -s` and `git push` that
+follow, and runs neither: the owner of a fact publishes its command, and the person, or a tool under the person's
+approval, runs it (2026-12-02).
+
 Until v2.13.0 this section read "Nix, a copy, a diff and a tag comparison": the copy and the diff went with
 copy mode ([below](#pin-with-git-submodules-let-providers-wire-themselves)). From graft v2.14.0 to v2.22.0 it read
 "Nix, git submodules, a tag comparison, and a sandbox policy": the sandbox, pot, went to its own repository in

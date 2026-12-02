@@ -17,7 +17,8 @@
 #   changelog what upstream changed between each pin and the tag upgrade would take (lib/tools.sh)
 #   migrate   print a migration brief for an upgraded branch (lib/migrate.sh)
 #   ci        the steps of tuteur's Forgejo workflows (lib/ci.sh)
-#   release   verify TAG: a provider's release, in its own checkout; --json is release/1 (lib/release.sh)
+#   release   verify TAG: a provider's release, in its own checkout; --json is release/1; check VERSION [COMMIT]:
+#             whether a commit is ready to be tagged as that release; --json is release-check/1 (lib/release.sh)
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,6 +53,10 @@ usage: nix run .#tuteur [COMMAND] (a flag needs `--`: nix run .#tuteur -- outdat
   release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG
                                         a release tag here: signed, on the branch, on each remote,
                                         and its git archive's hash (release/1)
+  release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]
+                                        whether COMMIT (default: the default branch's head) is
+                                        ready to be tagged as VERSION, and the steps to tag and
+                                        publish it (release-check/1)
 USAGE
 }
 
