@@ -1562,6 +1562,17 @@ sec_releasecheck() {
     and (.rules.branch.reason | contains("does not contain")) and .next == []' <<<"$out"
   git_ reset -q --hard "$c2"
 
+  # a long CHANGELOG.md: the section is found though the read stops early (no SIGPIPE under pipefail; tuteur's own
+  # 163 KB changelog failed this rule, 2026-12-02)
+  { printf '# Changelog\n\n## v1.1.0 - 2026-12-01\n\n- Second.\n\n## v1.0.0 - 2026-11-01\n\n'
+    for _ in $(seq 1 4000); do printf -- '- An old entry, long enough that the file is well past a pipe buffer.\n'; done
+  } > CHANGELOG.md
+  git_ add -A && git_ commit -q -m "a long changelog"
+  out=$(rc_ -C . --json 1.1.0 HEAD) || true
+  expect "a 280 KB CHANGELOG.md still has its v1.1.0 section" quiet jq -e \
+    '.rules.changelog.status == "pass" and .rules.changelog.heading == "## v1.1.0 - 2026-12-01"' <<<"$out"
+  git_ reset -q --hard "$c2"
+
   # every rule fails: no section, a doc naming the previous release, not descended from it, its tag taken
   out=$(rc_ -C . --json 1.2.0 "$c0") && rc=0 || rc=$?
   expect "1.2.0 at the first commit: exit 1" test "$rc" = 1
