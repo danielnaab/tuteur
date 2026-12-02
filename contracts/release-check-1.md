@@ -48,6 +48,7 @@ remote-tracking branch or a missing tag reads as the checkout has it.
   "next": [
     { "class": "sign", "cwd": "/home/ada/src/page-rules",
       "argv": ["git", "tag", "-s", "-m", "page-rules v1.1.0", "v1.1.0", "8a9f383…"] },
+    { "class": "read", "cwd": "/home/ada/src/page-rules", "argv": ["git", "tag", "-v", "v1.1.0"] },
     { "class": "push", "cwd": "/home/ada/src/page-rules",
       "argv": ["git", "push", "origin", "refs/tags/v1.1.0"] },
     { "class": "read", "cwd": "/home/ada/src/page-rules",
@@ -94,10 +95,12 @@ without a shell. `class` is grove's step class: what the step needs before a rea
 | Class | Step | What it does |
 |---|---|---|
 | `sign` | `git tag -s -m MESSAGE TAG COMMIT` | makes the signed tag, with whatever key the person's git config signs with |
+| `read` | `git tag -v TAG` | checks the new tag's signature before it leaves the checkout (against git's `gpg.ssh.allowedSignersFile` for an ssh key): a tag signed by the wrong key is caught before it is pushed, since a pushed tag never moves. It changes nothing |
 | `push` | `git push REMOTE refs/tags/TAG` | publishes it to the publishing remote; the full ref, so a branch of the same name is never pushed |
 | `read` | `tuteur release verify -C REPO --json [--branch NAME] TAG` | checks the release, [release/1](release-1.md); `--branch` only when the branch is not `main`. It changes nothing |
 
-They come in that order, and only in a `pass` report. tuteur never runs them. `tuteur` in the `read` step is
+They come in that order (sign, read, push, read), and only in a `pass` report. A reader stops at the first step that
+fails. tuteur never runs them. `tuteur` in the `read` step is
 whatever runs tuteur for the reader, such as `nix run github:danielnaab/tuteur --`.
 
 ### Exit status

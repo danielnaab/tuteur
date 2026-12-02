@@ -7,8 +7,8 @@
   pre-tag rules that asst's lander applied: no tag of the release here or on a remote; the default branch contains
   the commit; `CHANGELOG.md` has the release's `## vX.Y.Z` section (its digest printed); `release.json`'s version,
   when there is one; descent from the previous release; no doc still naming the previous release as `NAME/PREV` or
-  `NAME@PREV`. When ready, it prints the steps to tag and publish it (`git tag -s`, `git push` of the tag, then
-  `tuteur release verify`), and runs none of them. Read-only: no fetch, no tag, no push. `--json` prints a new
+  `NAME@PREV`. When ready, it prints the steps to tag and publish it (`git tag -s`, `git tag -v`, `git push` of the
+  tag, then `tuteur release verify`), and runs none of them. Read-only: no fetch, no tag, no push. `--json` prints a new
   contract, [release-check/1](contracts/release-check-1.md), each step as `{class, cwd, argv}` with grove's step
   classes (`sign`, `push`, `read`) ([release check](docs/reference/commands.md#release-check)).
 - **Tests:** `releasecheck`, against scratch providers: a ready commit and its steps; an unpushed commit; a

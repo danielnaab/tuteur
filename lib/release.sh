@@ -220,7 +220,8 @@ cmd_verify() {
 # the publishing remote has it) is ready to be tagged as release VERSION. Read-only: it reads git objects, the
 # local tags and each remote's tags (git ls-remote), and runs nothing from the repository. Each rule is pass, fail,
 # unknown or skip (it does not apply), with a reason; --json prints release-check/1 (contracts/release-check-1.md),
-# and when the commit is ready, the steps that tag and publish it, which tuteur prints and never runs.
+# and when the commit is ready, the steps that tag and publish it (sign, check the signature, push, verify the
+# release), which tuteur prints and never runs.
 #
 #   tag           no tag of this release (vX.Y.Z or X.Y.Z) here or on any remote: tags never move
 #   branch        the default branch (--branch NAME), as the publishing remote has it, contains the commit
@@ -466,6 +467,7 @@ cmd_check() {
     steps=$(jq -n -c --arg d "$TOP" --arg m "$message" --arg t "$tag" --arg c "$commit" --arg o "$remote" \
       --argjson verify "$(json_array "${verify[@]}")" \
       '[{class: "sign", cwd: $d, argv: ["git", "tag", "-s", "-m", $m, $t, $c]},
+        {class: "read", cwd: $d, argv: ["git", "tag", "-v", $t]},
         {class: "push", cwd: $d, argv: ["git", "push", $o, "refs/tags/\($t)"]},
         {class: "read", cwd: $d, argv: $verify}]')
   fi

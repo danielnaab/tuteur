@@ -1537,8 +1537,9 @@ sec_releasecheck() {
   expect "it descends from v1.0.0" quiet jq -e --arg p "$c1" '.rules.descends == {status: "pass", reason: null, previous: "v1.0.0", commit: $p}' <<<"$out"
   expect "no doc names v1.0.0 (v1.0.01 and v1.0.0.1 are other versions)" quiet jq -e '.rules.docs == {status: "pass", reason: null, previous: "v1.0.0", hits: []}' <<<"$out"
   expect "the message follows v1.0.0's" quiet jq -e '.message == "rcp v1.1.0"' <<<"$out"
-  expect "next: sign, push, then read the release" quiet jq -e --arg c "$c2" --arg r "$top" '.next == [
+  expect "next: sign, check the signature, push, then read the release" quiet jq -e --arg c "$c2" --arg r "$top" '.next == [
     {class: "sign", cwd: $r, argv: ["git", "tag", "-s", "-m", "rcp v1.1.0", "v1.1.0", $c]},
+    {class: "read", cwd: $r, argv: ["git", "tag", "-v", "v1.1.0"]},
     {class: "push", cwd: $r, argv: ["git", "push", "origin", "refs/tags/v1.1.0"]},
     {class: "read", cwd: $r, argv: ["tuteur", "release", "verify", "-C", $r, "--json", "v1.1.0"]}]' <<<"$out"
   expect "v1.1.0 (a v) is the same release" test "$(rc_ -C . --json v1.1.0 | jq -c 'del(.release)')" = "$(jq -c 'del(.release)' <<<"$out")"
@@ -1547,6 +1548,7 @@ sec_releasecheck() {
   expect "a line per rule" holds "  changelog  pass     ## v1.1.0 - 2026-12-01"
   expect "says it is ready" has "tuteur: release check v1.1.0: ready; next, in $top:"
   expect "and prints the steps, quoted" holds "git tag -s -m 'rcp v1.1.0' v1.1.0 $c2"
+  expect "the signature's check before the push" holds "  git tag -v v1.1.0  (read)"
   expect "it moved nothing: refs, work tree and origin as they were" test "$(refs_of .)" = "$before"
 
   # a local commit, not pushed: the default is origin's head; the commit named is off origin's main
@@ -1618,7 +1620,7 @@ sec_releasecheck() {
   expect "validates" valid "$st"
   expect "the tag is bare, as 2.0.0 is; the message is too" quiet jq -e '.tag == "2.0.1" and .message == "2.0.1" and .result == "pass"
     and .rules.branch.ref == "refs/remotes/origin/trunk"' <<<"$out"
-  expect "release verify gets the branch" quiet jq -e '.next[2].argv == ["tuteur", "release", "verify", "-C", .repo, "--json", "--branch", "trunk", "2.0.1"]' <<<"$out"
+  expect "release verify gets the branch" quiet jq -e '.next[3].argv == ["tuteur", "release", "verify", "-C", .repo, "--json", "--branch", "trunk", "2.0.1"]' <<<"$out"
   out=$(rc_ -C . --json 2.0.1 HEAD) || true
   expect "without --branch, main: there is none" quiet jq -e '.rules.branch.status == "fail" and .rules.branch.ref == null' <<<"$out"
 

@@ -564,6 +564,7 @@ tuteur: release check v1.1.0 at 8a9f383 (page-rules, after v1.0.0)
   docs       pass     none names v1.0.0
 tuteur: release check v1.1.0: ready; next, in /home/ada/src/page-rules:
   git tag -s -m 'page-rules v1.1.0' v1.1.0 8a9f383ed1175e901c9ddae9358c906cd744c94d  (sign)
+  git tag -v v1.1.0  (read)
   git push origin refs/tags/v1.1.0  (push)
   tuteur release verify -C /home/ada/src/page-rules --json v1.1.0  (read)
 ```
