@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.2 - 2026-12-02
 
 - **`tuteur release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]`:** whether a provider's commit
   (default: the default branch's head, as `origin` has it) is ready to be tagged as release `VERSION`, by the
@@ -11,6 +11,9 @@
   tag, then `tuteur release verify`), and runs none of them. Read-only: no fetch, no tag, no push. `--json` prints a new
   contract, [release-check/1](contracts/release-check-1.md), each step as `{class, cwd, argv}` with grove's step
   classes (`sign`, `push`, `read`) ([release check](docs/reference/commands.md#release-check)).
+- **Fixed before release:** the changelog and `release.json` rules read the file without a pipe, so a long
+  `CHANGELOG.md` (tuteur's own, 163 KB) no longer fails the rule when the read stops early (SIGPIPE under
+  `pipefail`). Tested with a 280 KB changelog.
 - **Tests:** `releasecheck`, against scratch providers: a ready commit and its steps; an unpushed commit; a
   missing section, a doc naming the previous release, a commit off the previous release; a tag here, a tag on
   `origin` alone, a remote that can't be read (exit 3); `release.json` matching, wrong and unreadable; a bare-tag

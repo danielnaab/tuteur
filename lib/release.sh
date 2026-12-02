@@ -398,7 +398,9 @@ cmd_check() {
   local cl section
   if ! git cat-file -e "$commit:CHANGELOG.md" 2>/dev/null; then
     cl=$(rule fail "there is no CHANGELOG.md at ${commit:0:7}" '{"file": "CHANGELOG.md", "heading": null, "digest": null}')
-  elif section=$(git show "$commit:CHANGELOG.md" | changelog_section "$v"); then
+  # Not a pipe: changelog_section stops at the next heading, and with pipefail a long CHANGELOG.md would end git
+  # show with SIGPIPE and fail the rule (tuteur's own, 163 KB, did, 2026-12-02).
+  elif section=$(changelog_section "$v" < <(git show "$commit:CHANGELOG.md")); then
     cl=$(rule pass "" "$(jq -n -c --arg h "$(head -1 <<<"$section")" --arg d "sha256:$(printf '%s\n' "$section" | sha256sum | cut -d' ' -f1)" \
       '{file: "CHANGELOG.md", heading: $h, digest: $d}')")
   else
@@ -416,7 +418,7 @@ cmd_check() {
     x=$(jq -n -c --arg f "$file" '{file: $f, found: null}')
     if ! git cat-file -e "$commit:$file" 2>/dev/null; then
       vf=$(rule fail "release.json names $file, which is not there" "$x")
-    elif ! found=$(git show "$commit:$file" | jq -nRr --arg p "$pattern" 'first(inputs | match($p) | .captures[0].string // empty)' 2>/dev/null) || [ -z "$found" ]; then
+    elif ! found=$(jq -nRr --arg p "$pattern" 'first(inputs | match($p) | .captures[0].string // empty)' < <(git show "$commit:$file") 2>/dev/null) || [ -z "$found" ]; then
       vf=$(rule fail "$file has no line matching release.json's pattern (with a group)" "$x")
     elif [ "$found" != "$v" ]; then
       vf=$(rule fail "$file says version $found, not $v" "$(jq -n -c --arg f "$file" --arg v "$found" '{file: $f, found: $v}')")
