@@ -2,7 +2,7 @@
 # End-to-end test of tuteur: providers are local bare repositories with release tags, added into
 # consumers as git submodules with file:// URLs. Sections: mkflake (discovery, wiring, the errors),
 # nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), tuteur
-# (tuteur's own pin), workflows, ci, release (release verify), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
+# (tuteur's own pin), workflows, ci, release (release verify), releasecheck (release check), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
 # Usage: tests/run.sh [SECTION...] (from anywhere; default: every section, in order). KEEP=1 leaves the
 # work directory, to debug a failure.
 set -euo pipefail
@@ -1496,6 +1496,145 @@ sec_release() {
   cd "$work"
 }
 
+# tuteur release check (release-check/1), in a provider's own checkout: the pre-tag rules, read-only. Every --json
+# report validates against contracts/release-check-1.schema.json, and nothing in the checkout or its remotes moves.
+rc_() { stdout_of G release check "$@"; }
+# refs_of DIR: every ref and its object, and the work tree's state: what a read-only command leaves as it was
+refs_of() { git_ -C "$1" for-each-ref --format='%(refname) %(objectname)'; git_ -C "$1" status --porcelain; git_ -C "$1" ls-remote origin; }
+# shellcheck disable=SC2016 # jq's own $variables
+sec_releasecheck() {
+  local st=contracts/release-check-1.schema.json rc before c0 c1 c2 top
+  prov rcp && cd "$work/src/rcp"
+  printf '# Changelog\n\n## v1.0.0 - 2026-11-01\n\n- First.\n' > CHANGELOG.md
+  git_ add -A && git_ commit -q -m start && c0=$(git_ rev-parse HEAD)
+  echo 'Pin it: `github:ada/rcp/v1.0.0`.' > USING.md
+  git_ add -A && git_ commit -q -m "v1.0.0" && git_ tag -a -m "rcp v1.0.0" v1.0.0
+  git_ push -q origin HEAD:refs/heads/main refs/tags/v1.0.0
+  git_ remote set-head origin main >/dev/null 2>&1 || git_ symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+  c1=$(git_ rev-parse HEAD)
+  printf '# Changelog\n\n## Unreleased\n\n## v1.1.0 - 2026-12-01\n\n- Second.  \n\n\n## v1.0.0 - 2026-11-01\n\n- First.\n' > CHANGELOG.md
+  echo 'Pin it: `github:ada/rcp/v1.1.0` (not rcp/v1.0.01, nor rcp/v1.0.0.1).' > USING.md
+  git_ add -A && git_ commit -q -m "v1.1.0" && git_ push -q origin HEAD:refs/heads/main
+  c2=$(git_ rev-parse HEAD) top=$(pwd -P)
+  before=$(refs_of .)
+
+  ran "release check --json: a commit ready to be v1.1.0" rc_ -C . --json 1.1.0
+  expect "validates against release-check/1's schema" valid "$st"
+  expect "ready: the default branch's head, the v tag of the releases before it" quiet jq -e --arg c "$c2" --arg r "$top" \
+    '.version == 1 and .repo == $r and .name == "rcp" and .release == "1.1.0" and .tag == "v1.1.0" and .commit == $c
+     and .previous == "v1.0.0" and .result == "pass"' <<<"$out"
+  expect "the tag is free here and on origin" quiet jq -e --arg u "$(url rcp)" \
+    '.rules.tag == {status: "pass", reason: null, local: null, remotes: [{name: "origin", url: $u, status: "pass", reason: null}]}' <<<"$out"
+  expect "origin's default branch contains it" quiet jq -e --arg c "$c2" \
+    '.rules.branch == {status: "pass", reason: null, name: "main", ref: "refs/remotes/origin/main", head: $c}' <<<"$out"
+  local section digest
+  section=$'## v1.1.0 - 2026-12-01\n\n- Second.\n'
+  digest="sha256:$(printf '%s' "$section" | sha256sum | cut -d' ' -f1)"
+  expect "the changelog section, its heading, and its digest (trailing space and blank lines dropped)" quiet jq -e --arg d "$digest" \
+    '.rules.changelog == {status: "pass", reason: null, file: "CHANGELOG.md", heading: "## v1.1.0 - 2026-12-01", digest: $d}' <<<"$out"
+  expect "no release.json: the version rule is skipped" quiet jq -e \
+    '.rules.version_file | .status == "skip" and .reason != null and .file == null and .found == null' <<<"$out"
+  expect "it descends from v1.0.0" quiet jq -e --arg p "$c1" '.rules.descends == {status: "pass", reason: null, previous: "v1.0.0", commit: $p}' <<<"$out"
+  expect "no doc names v1.0.0 (v1.0.01 and v1.0.0.1 are other versions)" quiet jq -e '.rules.docs == {status: "pass", reason: null, previous: "v1.0.0", hits: []}' <<<"$out"
+  expect "the message follows v1.0.0's" quiet jq -e '.message == "rcp v1.1.0"' <<<"$out"
+  expect "next: sign, push, then read the release" quiet jq -e --arg c "$c2" --arg r "$top" '.next == [
+    {class: "sign", cwd: $r, argv: ["git", "tag", "-s", "-m", "rcp v1.1.0", "v1.1.0", $c]},
+    {class: "push", cwd: $r, argv: ["git", "push", "origin", "refs/tags/v1.1.0"]},
+    {class: "read", cwd: $r, argv: ["tuteur", "release", "verify", "-C", $r, "--json", "v1.1.0"]}]' <<<"$out"
+  expect "v1.1.0 (a v) is the same release" test "$(rc_ -C . --json v1.1.0 | jq -c 'del(.release)')" = "$(jq -c 'del(.release)' <<<"$out")"
+  ran "release check: text" G release check -C . 1.1.0
+  expect "names the commit and the release before" has "tuteur: release check v1.1.0 at ${c2:0:7} (rcp, after v1.0.0)"
+  expect "a line per rule" holds "  changelog  pass     ## v1.1.0 - 2026-12-01"
+  expect "says it is ready" has "tuteur: release check v1.1.0: ready; next, in $top:"
+  expect "and prints the steps, quoted" holds "git tag -s -m 'rcp v1.1.0' v1.1.0 $c2"
+  expect "it moved nothing: refs, work tree and origin as they were" test "$(refs_of .)" = "$before"
+
+  # a local commit, not pushed: the default is origin's head; the commit named is off origin's main
+  git_ commit -q --allow-empty -m "local"
+  ran "release check: the default commit is origin's head, not the local branch's" rc_ -C . --json 1.1.0
+  expect "so it is still ready, at $c2" quiet jq -e --arg c "$c2" '.commit == $c and .result == "pass"' <<<"$out"
+  out=$(rc_ -C . --json 1.1.0 HEAD) && rc=0 || rc=$?
+  expect "HEAD, not pushed: exit 1" test "$rc" = 1
+  expect "validates" valid "$st"
+  expect "origin's main does not contain it; nothing to run" quiet jq -e '.result == "fail" and .rules.branch.status == "fail"
+    and (.rules.branch.reason | contains("does not contain")) and .next == []' <<<"$out"
+  git_ reset -q --hard "$c2"
+
+  # every rule fails: no section, a doc naming the previous release, not descended from it, its tag taken
+  out=$(rc_ -C . --json 1.2.0 "$c0") && rc=0 || rc=$?
+  expect "1.2.0 at the first commit: exit 1" test "$rc" = 1
+  expect "validates" valid "$st"
+  expect "no ## 1.2.0 section" quiet jq -e '.rules.changelog | .status == "fail" and .heading == null and .digest == null
+    and (.reason | contains("no `## v1.2.0` section"))' <<<"$out"
+  expect "the previous release is v1.0.0, which it does not descend from" quiet jq -e \
+    '.previous == "v1.0.0" and .rules.descends.status == "fail" and (.rules.descends.reason | contains("does not descend from v1.0.0"))' <<<"$out"
+  out=$(rc_ -C . --json 1.0.1 "$c1") || true
+  expect "a doc still naming the previous release fails, with path:line" quiet jq -e --arg p "$c1" \
+    '.previous == "v1.0.0" and .rules.docs == {status: "fail", reason: "docs still name v1.0.0: USING.md:1", previous: "v1.0.0", hits: ["USING.md:1"]}' <<<"$out"
+  out=$(rc_ -C . --json 1.0.0 "$c1") && rc=0 || rc=$?
+  expect "a release that is tagged already: exit 1" test "$rc" = 1
+  expect "validates" valid "$st"
+  expect "its tag is here and on origin" quiet jq -e '.rules.tag | .status == "fail" and .local == "v1.0.0"
+    and .remotes[0].status == "fail" and (.reason | contains("tags never move"))' <<<"$out"
+  expect "no previous release: descends and docs are skipped" quiet jq -e \
+    '.previous == null and .rules.descends.status == "skip" and .rules.docs.status == "skip" and .rules.docs.hits == []' <<<"$out"
+  # a tag someone else pushed, not fetched here
+  git_ clone -q "$(url rcp)" "$work/rcp-other" && git_ -C "$work/rcp-other" tag v1.1.0 && git_ -C "$work/rcp-other" push -q origin v1.1.0
+  out=$(rc_ -C . --json 1.1.0) || true
+  expect "a tag on origin alone fails too" quiet jq -e '.rules.tag | .status == "fail" and .local == null and .remotes[0].status == "fail"
+    and (.remotes[0].reason | contains("origin has v1.1.0"))' <<<"$out"
+  git_ -C "$work/rcp-other" push -q origin :refs/tags/v1.1.0
+  # a mirror that can't be read: unknown, exit 3
+  git_ remote add gone "file://$work/no-such-mirror.git"
+  out=$(rc_ -C . --json 1.1.0) && rc=0 || rc=$?
+  expect "a remote that can't be read: exit 3" test "$rc" = 3
+  expect "validates" valid "$st"
+  expect "unknown, and nothing to run" quiet jq -e '.result == "unknown" and .rules.tag.status == "unknown" and .next == []
+    and (.rules.tag.remotes[] | select(.name == "gone") | .status == "unknown")' <<<"$out"
+  git_ remote remove gone
+
+  # release.json: the version in the source
+  printf '{"release": 1, "version": {"file": "lib/v.sh", "pattern": "^VERSION=\\"(.+)\\"$"}}\n' > release.json
+  mkdir -p lib && printf '#!/bin/sh\nVERSION="1.0.9"\n' > lib/v.sh
+  git_ add -A && git_ commit -q -m "release.json" && git_ push -q origin HEAD:refs/heads/main
+  out=$(rc_ -C . --json 1.1.0) || true
+  expect "validates" valid "$st"
+  expect "release.json's version is not the release's" quiet jq -e \
+    '.rules.version_file == {status: "fail", reason: "lib/v.sh says version 1.0.9, not 1.1.0", file: "lib/v.sh", found: "1.0.9"}' <<<"$out"
+  printf '#!/bin/sh\nVERSION="1.1.0"\n' > lib/v.sh && git_ commit -q -am "1.1.0" && git_ push -q origin HEAD:refs/heads/main
+  ran "release check: release.json's version matches" rc_ -C . --json 1.1.0
+  expect "passes" quiet jq -e '.rules.version_file == {status: "pass", reason: null, file: "lib/v.sh", found: "1.1.0"}' <<<"$out"
+  echo '{"release": 2}' > release.json && git_ commit -q -am "bad" && git_ push -q origin HEAD:refs/heads/main
+  out=$(rc_ -C . --json 1.1.0) || true
+  expect "a release.json it doesn't read fails" quiet jq -e '.rules.version_file | .status == "fail" and .file == null
+    and (.reason | contains("release.json is not"))' <<<"$out"
+
+  # another repository's style: bare tags, ## X.Y.Z headings, a bare message; --branch
+  prov bare && cd "$work/src/bare"
+  git_ symbolic-ref HEAD refs/heads/trunk && printf '## 2.0.0\n\n- Two.\n' > CHANGELOG.md && git_ add -A && git_ commit -q -m two && git_ tag -a -m 2.0.0 2.0.0
+  printf '## 2.0.1\n\n- Fix.\n\n## 2.0.0\n\n- Two.\n' > CHANGELOG.md && git_ commit -q -am fix
+  git_ push -q origin HEAD:refs/heads/trunk refs/tags/2.0.0
+  ran "release check: a bare-tag repository, on --branch trunk" rc_ -C . --branch trunk --json v2.0.1
+  expect "validates" valid "$st"
+  expect "the tag is bare, as 2.0.0 is; the message is too" quiet jq -e '.tag == "2.0.1" and .message == "2.0.1" and .result == "pass"
+    and .rules.branch.ref == "refs/remotes/origin/trunk"' <<<"$out"
+  expect "release verify gets the branch" quiet jq -e '.next[2].argv == ["tuteur", "release", "verify", "-C", .repo, "--json", "--branch", "trunk", "2.0.1"]' <<<"$out"
+  out=$(rc_ -C . --json 2.0.1 HEAD) || true
+  expect "without --branch, main: there is none" quiet jq -e '.rules.branch.status == "fail" and .rules.branch.ref == null' <<<"$out"
+
+  # usage, and what it can't read
+  cd "$work/src/rcp"
+  expect "no version: exit 2" test "$(exit_of G release check -C .)" = 2
+  expect "says so" grep -qF "tuteur: release check needs a version" "$work/exit.out"
+  expect "not a version: exit 2" test "$(exit_of G release check -C . 1.2)" = 2
+  expect "says so" grep -qF "tuteur: 1.2 is not a version (X.Y.Z or vX.Y.Z)" "$work/exit.out"
+  expect "two commits: exit 2" test "$(exit_of G release check -C . 1.1.0 HEAD HEAD)" = 2
+  expect "an unknown option: exit 2" test "$(exit_of G release check -C . --bogus 1.1.0)" = 2
+  expect "a commit that isn't here: exit 1" test "$(exit_of G release check -C . 1.1.0 0123456789abcdef)" = 1
+  expect "says so" grep -qF "tuteur: no commit 0123456789abcdef in" "$work/exit.out"
+  cd "$work"
+}
+
 sec_migrate() {
   cd "$work/cmd"
   printf '%s\n' "the policy: .patterns/pa/docs/policy.md" "old: .patterns/pa/docs/old/x.md and [dir](.patterns/pa/docs/old/)" > notes.md
@@ -2037,7 +2176,7 @@ sec_own() {
   expect "own: and a comment in lib/common.sh changes it (the experiment sees tuteur's sources)" test "$b0" != "$b1"
 }
 
-sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track tuteur workflows ci release migrate graftnames fromgraft)
+sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track tuteur workflows ci release releasecheck migrate graftnames fromgraft)
 [ $# -eq 0 ] || sections=("$@")
 for s in "${sections[@]}"; do
   echo "== $s"

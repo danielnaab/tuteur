@@ -151,6 +151,7 @@ Every command first refuses a README that carries graft's marker,
 | `migrate [-C REPO] [--base REF] [--no-check] [--json]` | Prints a migration brief for an upgraded branch. |
 | `ci check\|upgrade\|pr\|signers` | The steps of tuteur's workflows. See [CI](#ci). |
 | `release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG` | In a provider's own checkout: whether release tag `TAG` is signed by a key in the signers file, on the release branch and on each remote, and the NAR hash of its `git archive`. Changes nothing. `--json` prints [release/1](../../contracts/release-1.md). See [release verify](#release-verify). |
+| `release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]` | In a provider's own checkout, before the tag: whether `COMMIT` (default: the default branch's head) is ready to be tagged as release `VERSION`, by the pre-tag rules, and the steps that tag and publish it, which it prints and never runs. Changes nothing. `--json` prints [release-check/1](../../contracts/release-check-1.md). See [release check](#release-check). |
 | `help` | Prints the usage, one line per command. |
 
 There is no `remove`: `git rm .patterns/NAME` removes a pattern, and git edits `.gitmodules`. There is no
@@ -546,6 +547,46 @@ tuteur: release v1.0.0: pass
 - Exit 0 when every fact passes; 1 when one fails, or when the checkout, the tag or the `--signers` file cannot be
   read (`tuteur: no tag TAG in REPO`); 2 for a usage error; 3 when none fails and one is `unknown`.
 
+### release check
+
+`release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]` checks, before the tag, that a commit of the
+repository it runs in is ready to be release `VERSION` (`X.Y.Z` or `vX.Y.Z`). `COMMIT` defaults to the default
+branch's head as the publishing remote has it. Each rule is `pass`, `fail`, `unknown` or `skip` (it does not apply),
+with a reason; when every rule passes, it prints the steps that tag and publish the release:
+
+```
+tuteur: release check v1.1.0 at 8a9f383 (page-rules, after v1.0.0)
+  tag        pass     free here and on origin
+  branch     pass     refs/remotes/origin/main (8a9f383)
+  changelog  pass     ## v1.1.0 - 2026-12-01 (sha256:5c0e2a9d1f…)
+  version    skip     no release.json at 8a9f383: the version is the tag's alone
+  descends   pass     from v1.0.0 (c646f7c)
+  docs       pass     none names v1.0.0
+tuteur: release check v1.1.0: ready; next, in /home/ada/src/page-rules:
+  git tag -s -m 'page-rules v1.1.0' v1.1.0 8a9f383ed1175e901c9ddae9358c906cd744c94d  (sign)
+  git push origin refs/tags/v1.1.0  (push)
+  tuteur release verify -C /home/ada/src/page-rules --json v1.1.0  (read)
+```
+
+- `tag`: no tag of the release (`vX.Y.Z` or `X.Y.Z`) here, nor on any remote (`git ls-remote`; a remote that
+  cannot be listed is `unknown`). The tag is named in the previous release's style: bare when its tag is.
+- `branch`: the default branch contains the commit: `--branch NAME`, else the publishing remote's `HEAD`, else
+  `main`, read as `refs/remotes/origin/NAME` (the publishing remote is `origin`, else the first), else
+  `refs/heads/NAME`. Push the branch, and fetch, first.
+- `changelog`: `CHANGELOG.md` at the commit has the release's `## vX.Y.Z` (or `## X.Y.Z`) section, as
+  [Publish a pattern](../guides/publish.md#steps) writes it; it prints the section's digest.
+- `version`: when the commit has a `release.json`, `{"release": 1, "version": {"file": PATH, "pattern": REGEX}}`,
+  the version in `PATH` is the release's. Without one, `skip`.
+- `descends`: the commit descends from the previous release, the newest version tag here older than `VERSION`.
+- `docs`: no Markdown file but `CHANGELOG.md` still names the previous release as `NAME/PREV` or `NAME@PREV`
+  (`NAME` is the remote's repository name): a pin of the repository's own docs that the release should move.
+
+It reads git objects and tags, and runs nothing from the repository; it never fetches, tags or pushes. The steps
+are for a person, or for a program such as grove to run under the person's approval:
+[release-check/1](../../contracts/release-check-1.md) gives each as `{class, cwd, argv}`. Exit 0 when ready; 1 when
+a rule fails, or when the checkout or the commit cannot be read (`tuteur: no commit REV in REPO`); 2 for a usage
+error; 3 when none fails and one is `unknown`.
+
 ### ci
 
 - `ci check`: `flake.lock` committed and matching `flake.nix` for tuteur's input; then `tuteur check
@@ -616,8 +657,11 @@ tuteur: release v1.0.0: pass
 - `ci` with another step: `tuteur: usage: tuteur ci check|upgrade|pr|signers`, exit 1.
 - `release`: `tuteur: release verify needs a tag`, `tuteur: release verify takes one tag (also: ARG)`,
   `tuteur: unknown option OPTION`, `tuteur: --signers needs a file`, then
-  `usage: tuteur release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG`, exit 2. `release` without
-  `verify` prints the usage line, exit 2.
+  `usage: tuteur release verify [-C REPO] [--signers FILE] [--branch NAME] [--json] TAG`, exit 2. `release check`:
+  `tuteur: release check needs a version`, `tuteur: VERSION is not a version (X.Y.Z or vX.Y.Z)`,
+  `tuteur: release check takes a version and a commit (also: ARG)`, `tuteur: unknown option OPTION`, then
+  `usage: tuteur release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]`, exit 2. `release` without
+  `verify` or `check` prints both usage lines, exit 2.
 - An unknown command prints the usage on stderr, and exits 2.
 
 ## Sources
@@ -630,5 +674,5 @@ tuteur: release v1.0.0: pass
 - [lib/common.sh](../../lib/common.sh): finding the patterns folder, tags with `git ls-remote`, `pot_reaches`, a
   followed branch (`pattern_branch`, `branch_fetch`, `newest_signed`, `track_info`)
 - [lib/migrate.sh](../../lib/migrate.sh), [lib/ci.sh](../../lib/ci.sh)
-- [lib/release.sh](../../lib/release.sh): `release verify`
+- [lib/release.sh](../../lib/release.sh): `release verify` and `release check`
 - [tests/run.sh](../../tests/run.sh)

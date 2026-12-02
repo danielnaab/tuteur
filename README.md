@@ -180,7 +180,7 @@ and [Ship and take a breaking change](docs/guides/incompatible-change.md).
 | Anyone: run an agent or a command in a sandbox | [pot](https://github.com/danielnaab/pot), its own repository |
 | Look up a command, flag, `mkFlake` argument or error | [Commands](docs/reference/commands.md) |
 | Look up a file tuteur reads or writes, or the `pattern.nix` contract | [Files](docs/reference/files.md) |
-| Look up a format that tuteur shares with other programs | [provider/3](docs/reference/provider.md), [status/1](contracts/status-1.md), [release/1](contracts/release-1.md), and pot's: [pot's contracts](https://github.com/danielnaab/pot/blob/v0.1.0/contracts/README.md) |
+| Look up a format that tuteur shares with other programs | [provider/3](docs/reference/provider.md), [status/1](contracts/status-1.md), [release/1](contracts/release-1.md), [release-check/1](contracts/release-check-1.md), and pot's: [pot's contracts](https://github.com/danielnaab/pot/blob/v0.1.0/contracts/README.md) |
 | Know how Nix sees a pattern | [Nix behaviours](docs/reference/nix-behaviours.md) |
 | Know why tuteur is this small | [Decisions](docs/decisions.md) |
 | Change tuteur itself | [Development](docs/development.md) |

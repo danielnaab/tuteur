@@ -37,12 +37,18 @@ in a consumer.
    An error in `pattern.nix` fails every consumer's checks at their next upgrade; a parse error breaks their
    whole flake.
 
-3. Commit the release on your default branch:
+3. Commit the release on your default branch, push it, and check it is ready to tag:
 
    ```
    git add CHANGELOG.md bin/note-lint
    git commit -m "v1.2.0"
+   git push origin main
+   nix run github:danielnaab/tuteur -- release check -C . 1.2.0
    ```
+
+   `release check` prints `ready` and the commands to tag and push, or the rule that fails: the tag is taken, the
+   commit is not on `origin/main`, the section is missing, a doc still names the previous release
+   ([release check](../reference/commands.md#release-check)).
 
 4. Tag the commit:
 
@@ -54,10 +60,9 @@ in a consumer.
    `push.recurseSubmodules=check` cannot push a gitlink that only a tag reaches. Never move a released tag:
    consumers' gitlinks point at its commit.
 
-5. Push the branch, then the tag:
+5. Push the tag (the branch is pushed in step 3):
 
    ```
-   git push origin main
    git push origin v1.2.0
    ```
 
