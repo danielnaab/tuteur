@@ -40,8 +40,8 @@ usage: nix run .#tuteur [COMMAND] (a flag needs `--`: nix run .#tuteur -- outdat
                                         new files visible
   try [-C REPO] --stop                  undo what try did
   outdated [-C REPO] [--json]           tags against the newest upstream
-  upgrade [-C REPO] [NAME[@TAG]...]     move tuteur and patterns to newer tags (a pattern that
-                                        follows a branch: its newest signed commit)
+  upgrade [-C REPO] [NAME[@TAG]...]     move tuteur and patterns to newer tags (a pattern or input
+                                        that follows a branch: its newest signed commit)
   track [-C REPO] NAME [BRANCH]         make a pattern follow BRANCH (default main), not release
                                         tags: for a development repository
   untrack [-C REPO] NAME[@TAG]          back to release tags

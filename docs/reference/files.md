@@ -285,7 +285,9 @@ its owner can rename it).
 each tag: report-only, it never fails. Its `branches:` line is yours, as tuteur-check's is; its step that runs
 tuteur is `Signers (report-only)`. It needs `.forgejo/allowed_signers` in the repository: an ssh
 `allowed_signers` file with principals such as `daniel@person`, `daniel@routine` and `agent@oak`. On tag pushes
-it passes the forge event's account to the check as `PUSH_ACTOR`, separately from the verified tag signer.
+it passes the forge event's account to the check as `PUSH_ACTOR`, separately from the verified tag signer. The same
+file says whose signed commits a pattern or input that follows a branch may move to (`outdated`, `upgrade`, `track`:
+[A branch's newest signed commit](commands.md#a-branchs-newest-signed-commit)).
 
 ### Keep your own edits to a workflow
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of tuteur: providers are local bare repositories with release tags, added into
 # consumers as git submodules with file:// URLs. Sections: mkflake (discovery, wiring, the errors),
-# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), tuteur
+# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), edge (edge signers; inputs that follow a branch), tuteur
 # (tuteur's own pin), workflows, ci, release (release verify), releasecheck (release check), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
 # Usage: tests/run.sh [SECTION...] (from anywhere; default: every section, in order). KEEP=1 leaves the
 # work directory, to debug a failure.
@@ -971,9 +971,117 @@ sec_track() {
   git_ -C "$work/src/tr" switch -q -c unsigned v1.0.0 && git_ -C "$work/src/tr" commit -q --allow-empty -m "unsigned"
   git_ -C "$work/src/tr" push -q origin unsigned && git_ -C "$work/src/tr" switch -q main
   refused "track: a branch with no signed commit" G track -C . tr unsigned
-  expect "says so, changing nothing" holds "tuteur: tr: no SSH-signed commit among the newest 200 on unsigned's first-parent line"
+  expect "says so, changing nothing" holds "tuteur: tr: no SSH-signed commit among the newest 200 on unsigned at $(url tr)"
   expect "and changed nothing" test -z "$(git_ config -f .gitmodules submodule..patterns/tr.branch || true)"
   git_ reset -q --hard && git_ submodule update -q
+  cd "$work"
+}
+
+# Edge signers: with .forgejo/allowed_signers, a branch's newest signed commit is the newest, in topological order from
+# its tip through every parent, that a key in the file signed; later than the pin, never beside it. And tuteur's own
+# input and pot following a branch (a flake.nix url naming it): outdated, upgrade and changelog, as patterns.
+# ka's key is in the consumer's file (edge@a); kb's is not. Also runnable alone: bash tests/run.sh edge.
+sec_edge() {
+  local ka=$work/edge-a kb=$work/edge-b a1 t a2 s k c=$work/edc e=$work/src/ed
+  for k in "$ka" "$kb"; do [ -f "$k" ] || ssh-keygen -q -t ed25519 -N '' -C edge -f "$k"; done
+  sa() { git_ -C "$1" -c gpg.format=ssh -c user.signingkey="$ka" -c commit.gpgsign=true "${@:2}"; }
+  sb() { git_ -C "$1" -c gpg.format=ssh -c user.signingkey="$kb" -c commit.gpgsign=true "${@:2}"; }
+  # ed: v1.0.0; a1 signed by edge@a; then main gets a commit signed by kb, and a topic from a1 with t (edge@a) comes
+  # in by an unsigned merge: its first parent is kb's commit, its second t
+  prov ed && printf v1.0.0 > "$e/version" && release ed v1.0.0
+  printf a1 > "$e/version" && sa "$e" commit -qam a1 && a1=$(git_ -C "$e" rev-parse HEAD)
+  git_ -C "$e" switch -q -c topic && sa "$e" commit -q --allow-empty -m "t, signed by edge@a" && t=$(git_ -C "$e" rev-parse HEAD)
+  git_ -C "$e" switch -q main && sb "$e" commit -q --allow-empty -m "signed by a key not in the file"
+  git_ -C "$e" merge -q --no-ff -m "merge topic" topic && git_ -C "$e" push -q origin main
+  consumer "$c" && cd "$c"
+  mkdir -p .forgejo && echo "edge@a $(cut -d' ' -f1,2 "$ka.pub")" > .forgejo/allowed_signers
+  by_hand ed && by_hand docs && commit init
+  ran "edge: track, with .forgejo/allowed_signers" G track -C . ed
+  expect "takes the merge's second parent, the newest commit a key in the file signed" has "tuteur: ed follows main: v1.0.0 ($(sha ed v1.0.0 | cut -c1-7)) -> main@${t:0:7}"
+  expect "its gitlink" test "$(git_ ls-files -s .patterns/ed | cut -d' ' -f2)" = "$t"
+  commit "ed follows main"
+  ran "edge: outdated" G outdated -C .
+  expect "current at t" grep -qE "^ed +\.patterns +main@${t:0:7} +main@${t:0:7} +current +-$" <<<"$out"
+  expect "names the signer" has "tuteur: ed follows main at ${t:0:7}: 2 behind its tip, whose newest signed commit is ${t:0:7} (edge@a)"
+  # forward only: a side branch from a1 (s, edge@a) merged after a2 (edge@a): s comes first in topological order,
+  # but is not after the pin; a2 is
+  git_ -C "$e" switch -q -c side "$a1" && sa "$e" commit -q --allow-empty -m "s, beside the pin" && s=$(git_ -C "$e" rev-parse HEAD)
+  git_ -C "$e" switch -q main && printf a2 > "$e/version" && sa "$e" commit -qam a2 && a2=$(git_ -C "$e" rev-parse HEAD)
+  git_ -C "$e" merge -q --no-ff -m "merge side" side && git_ -C "$e" push -q origin main
+  ran "edge: outdated, a later signed commit" G outdated -C .
+  expect "a2, not s" grep -qE "^ed +\.patterns +main@${t:0:7} +main@${a2:0:7} +outdated +-$" <<<"$out"
+  ran "edge: upgrade" G upgrade -C .
+  expect "moves forward to a2" has "tuteur: ed main@${t:0:7} -> main@${a2:0:7}"
+  refuse "never beside the pin, to s" test "$(git_ ls-files -s .patterns/ed | cut -d' ' -f2)" = "$s"
+  commit "ed a2"
+  ran "edge: outdated, s is not after a2" G outdated -C .
+  expect "current" grep -qE "^ed +\.patterns +main@${a2:0:7} +main@${a2:0:7} +current +-$" <<<"$out"
+  # a commit only kb signed: not taken, unless TUTEUR_SIGNERS_FILE names a file with kb's key
+  sb "$e" commit -q --allow-empty -m "k, kb" && k=$(git_ -C "$e" rev-parse HEAD) && git_ -C "$e" push -q origin main
+  ran "edge: outdated, a commit signed by a key not in the file" G outdated -C .
+  expect "still current" grep -qE "^ed +\.patterns +main@${a2:0:7} +main@${a2:0:7} +current +-$" <<<"$out"
+  echo "edge@b $(cut -d' ' -f1,2 "$kb.pub")" > "$work/b-signers"
+  ran "edge: TUTEUR_SIGNERS_FILE names another file" env TUTEUR_SIGNERS_FILE="$work/b-signers" nix run "path:$tuteur" -- outdated -C .
+  expect "its key's commit" grep -qE "^ed +\.patterns +main@${a2:0:7} +main@${k:0:7} +outdated +-$" <<<"$out"
+  # no file: any SSH signature, as before, and it says so
+  git_ rm -q .forgejo/allowed_signers && commit "no signers"
+  ran "edge: outdated, no .forgejo/allowed_signers" G outdated -C .
+  expect "any SSH-signed commit" grep -qE "^ed +\.patterns +main@${a2:0:7} +main@${k:0:7} +outdated +-$" <<<"$out"
+  expect "says whose signature counts" holds "tuteur: no .forgejo/allowed_signers here (nor TUTEUR_SIGNERS_FILE): a branch's newest signed commit is its newest SSH-signed one, whoever signed it"
+  cd "$work"
+
+  # Inputs that follow a branch: tuteur's own (a copy of this tree) and pot (a flake with an input d of its own,
+  # which its second commit moves)
+  local tr=$work/edge-tuteur pe=$work/edge-pot dd=$work/edge-dep r1 r2 p1 p2 p4 d1 d2 ic=$work/edc-inputs
+  mkdir -p "$tr" && cp -R "$tuteur/." "$tr/" && rm -rf "$tr/.patterns"
+  git_ -C "$tr" init -q && git_ -C "$tr" add -A && sa "$tr" commit -qm r1 && r1=$(git_ -C "$tr" rev-parse HEAD)
+  mkdir -p "$dd" && git_ -C "$dd" init -q
+  echo '{ outputs = _: { v = 1; }; }' > "$dd/flake.nix" && git_ -C "$dd" add -A && git_ -C "$dd" commit -qm d1 && d1=$(git_ -C "$dd" rev-parse HEAD)
+  echo '{ outputs = _: { v = 2; }; }' > "$dd/flake.nix" && git_ -C "$dd" commit -qam d2 && d2=$(git_ -C "$dd" rev-parse HEAD)
+  mkdir -p "$pe" && git_ -C "$pe" init -q
+  printf '{ inputs.d.url = "git+file://%s?rev=%s"; outputs = _: { }; }\n' "$dd" "$d1" > "$pe/flake.nix"
+  git_ -C "$pe" add -A && ran "edge: pot's own lock, d at d1" nix flake lock "$pe"
+  git_ -C "$pe" add -A && sa "$pe" commit -qm p1 && p1=$(git_ -C "$pe" rev-parse HEAD)
+  consumer "$ic" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "git+file://%s?ref=main";\n  inputs.pot.url = "git+file://%s?ref=main";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tr" "$pe")"
+  cd "$ic" && mkdir -p .forgejo && echo "edge@a $(cut -d' ' -f1,2 "$ka.pub")" > .forgejo/allowed_signers
+  by_hand docs && git_ add -A && ran "edge: the consumer locks" nix flake lock && commit init
+  cp flake.nix "$work/edc-flake.nix"
+  # r2 (edge@a) writes another README; an unsigned r3 on top. p2 (edge@a) moves d to d2; an unsigned p3 on top
+  echo "Written by tuteur at r2." >> "$tr/lib/patterns-readme.md" && sa "$tr" commit -qam r2 && r2=$(git_ -C "$tr" rev-parse HEAD)
+  git_ -C "$tr" commit -q --allow-empty -m "r3, unsigned"
+  printf '{ inputs.d.url = "git+file://%s?rev=%s"; outputs = _: { }; }\n' "$dd" "$d2" > "$pe/flake.nix"
+  ran "edge: pot's own lock, d at d2" nix flake lock "$pe"
+  sa "$pe" commit -qam p2 && p2=$(git_ -C "$pe" rev-parse HEAD)
+  git_ -C "$pe" commit -q --allow-empty -m "p3, unsigned"
+  ran "edge: outdated, tuteur and pot following main" G outdated -C .
+  expect "tuteur's row" grep -qE "^tuteur +- +main@${r1:0:7} +main@${r2:0:7} +outdated +-$" <<<"$out"
+  expect "pot's row" grep -qE "^pot +- +main@${p1:0:7} +main@${p2:0:7} +outdated +-$" <<<"$out"
+  expect "how far behind" has "tuteur: pot follows main at ${p1:0:7}: 2 behind its tip, whose newest signed commit is ${p2:0:7} (edge@a)"
+  ran "edge: outdated --json" stdout_of G outdated -C . --json
+  expect "branch and behind for an input" quiet jq -e '.[] | select(.name == "pot") | .branch == "main" and .behind == 2 and .status == "outdated"' <<<"$out"
+  refused "edge: upgrade NAME@TAG, an input that follows a branch" G upgrade -C . tuteur@v9.1.0
+  expect "says so" has "tuteur: tuteur follows main, not release tags; nothing changed: tuteur upgrade tuteur takes the branch's newest signed commit; for a release tag, name it in tuteur's url in flake.nix"
+  ran "edge: changelog pot" G changelog -C . pot
+  expect "the commits up to the newest signed one" holds " p2"
+  ran "edge: upgrade, tuteur and pot" env XDG_CACHE_HOME="$work/xdg-edge" nix run "path:$tuteur" -- upgrade -C .
+  expect "tuteur moves" has "tuteur: tuteur main@${r1:0:7} -> main@${r2:0:7}"
+  expect "pot moves" has "tuteur: pot main@${p1:0:7} -> main@${p2:0:7}"
+  expect "flake.nix byte for byte" cmp -s flake.nix "$work/edc-flake.nix"
+  # shellcheck disable=SC2016 # jq's $r
+  expect "tuteur locked at r2, still ref main" quiet jq -e --arg r "$r2" '.nodes.tuteur.locked.rev == $r and .nodes.tuteur.original.ref == "main"' flake.lock
+  # shellcheck disable=SC2016 # jq's $r
+  expect "pot locked at p2, still ref main" quiet jq -e --arg r "$p2" '.nodes.pot.locked.rev == $r and .nodes.pot.original.ref == "main"' flake.lock
+  # shellcheck disable=SC2016 # jq's $r
+  expect "pot's own input as p2's flake.lock locks it" quiet jq -e --arg r "$d2" '.nodes[.nodes.pot.inputs.d].locked.rev == $r' flake.lock
+  refuse "no note that pot would ask" holds "pot will ask"
+  expect "the new tuteur wrote its README" grep -qx "Written by tuteur at r2." .patterns/README.md
+  commit "edge move"
+  ran "edge: upgrade again" G upgrade -C .
+  expect "nothing to do" has "tuteur: nothing to upgrade"
+  sa "$pe" commit -q --allow-empty -m "p4, signed" && p4=$(git_ -C "$pe" rev-parse HEAD)
+  ran "edge: upgrade pot by name" env XDG_CACHE_HOME="$work/xdg-edge" nix run "path:$tuteur" -- upgrade -C . pot
+  expect "moves pot alone" has "tuteur: pot main@${p2:0:7} -> main@${p4:0:7}"
+  refuse "not tuteur" holds "tuteur: tuteur main@"
   cd "$work"
 }
 
@@ -2189,7 +2297,7 @@ sec_own() {
   expect "own: and a comment in lib/common.sh changes it (the experiment sees tuteur's sources)" test "$b0" != "$b1"
 }
 
-sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track tuteur workflows ci release releasecheck migrate graftnames fromgraft)
+sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track edge tuteur workflows ci release releasecheck migrate graftnames fromgraft)
 [ $# -eq 0 ] || sections=("$@")
 for s in "${sections[@]}"; do
   echo "== $s"

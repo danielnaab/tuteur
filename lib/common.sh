@@ -245,7 +245,8 @@ pattern_branch() {
 # valid_branch NAME: a branch name tuteur follows: plain (no `.`, git's "the superproject's branch"), and one git takes
 valid_branch() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && git check-ref-format "refs/heads/$1"; }
 
-# TRACK_MAX: how many first-parent commits from a branch's tip tuteur looks through for a signed one
+# TRACK_MAX: how many commits from a branch's tip (every parent, newest first in topological order) tuteur looks
+# through for a signed one
 TRACK_MAX=${TUTEUR_TRACK_MAX:-200}
 
 # branch_fetch URL BRANCH: a bare repository of tuteur's own (no checkout: no hooks or filters run) holding BRANCH
@@ -278,8 +279,8 @@ branch_error() {
   [ ! -f "$key.fail" ] || cat "$key.fail"
 }
 
-# ssh_signed REPO COMMIT: whether COMMIT carries an SSH signature (a gpgsig header that is one). Not a verification:
-# pot verifies the signer against its roots; tuteur only takes no commit that carries none (a GitHub merge commit).
+# ssh_signed REPO COMMIT: whether COMMIT carries an SSH signature (a gpgsig header that is one). Not a verification
+# (signed_by is one); a GitHub merge commit carries none.
 ssh_signed() {
   local text
   text=$(git -C "$1" cat-file commit "$2" 2>/dev/null) || return 1
@@ -287,53 +288,105 @@ ssh_signed() {
   [[ $'\n'$text == *$'\ngpgsig -----BEGIN SSH SIGNATURE-----'* || $'\n'$text == *$'\ngpgsig-sha256 -----BEGIN SSH SIGNATURE-----'* ]]
 }
 
-# newest_signed REPO REF: the newest commit on REF's first-parent line, among its newest TRACK_MAX, that carries an
-# SSH signature; fails when none does
+# edge_signers: the allowed_signers file whose keys a branch's signed commits must verify against: TUTEUR_SIGNERS_FILE
+# (a path from the repository's top, or absolute), else .forgejo/allowed_signers, the repository's own signers (tuteur
+# ci signers', release verify's), as an absolute path; nothing when there is none. Then any SSH signature counts, as
+# before, and tuteur says so once per run (signers_note). pot decides, against its root's edgeSigners, whether a move
+# keeps a grant: this file is tuteur's way to pick the commit pot will take (the same keys, kept in the repository).
+edge_signers() {
+  local f=${TUTEUR_SIGNERS_FILE:-.forgejo/allowed_signers}
+  if [ -n "${TOP:-}" ] && [[ $f != /* ]]; then f=$TOP/$f; fi
+  [ ! -f "$f" ] || echo "$f"
+}
+
+# signers_note: say once per run that no signers file narrows whose signature counts
+signers_note() {
+  [ ! -e "$TUTEUR_TMP/signers-note" ] || return 0
+  : > "$TUTEUR_TMP/signers-note"
+  echo "tuteur: no ${TUTEUR_SIGNERS_FILE:-.forgejo/allowed_signers} here (nor TUTEUR_SIGNERS_FILE): a branch's newest signed commit is its newest SSH-signed one, whoever signed it; pot may still ask for a grant" >&2
+}
+
+# signed_by REPO COMMIT FILE: the principal of the allowed_signers FILE whose key signed COMMIT (git verify-commit, no
+# hooks), printed; fails when COMMIT carries no SSH signature, or one that doesn't verify against FILE. FILE empty:
+# any SSH signature, and the principal is "".
+signed_by() {
+  local out who
+  ssh_signed "$1" "$2" || return 1
+  [ -n "$3" ] || return 0
+  out=$(LC_ALL=C git -C "$1" -c "gpg.ssh.allowedSignersFile=$3" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+    verify-commit "$2" 2>&1) || return 1
+  who=$(sed -n 's/^Good "git" signature for \(.*\) with .* key .*/\1/p' <<<"$out" | head -1)
+  [ -n "$who" ] || return 1
+  echo "$who"
+}
+
+# newest_signed REPO REF [BASE]: the newest commit reachable from REF (every parent, in topological order from REF:
+# a merge's side before the line it merged into), among the newest TRACK_MAX, that a key in edge_signers' file signed
+# (any SSH signature without one), as "COMMIT PRINCIPAL"; with BASE, only commits after BASE (its descendants), so a
+# move goes forward, never beside it. Fails when none is.
 newest_signed() {
-  local c
+  local c who file range=("$2")
+  file=$(edge_signers)
+  [ -n "$file" ] || signers_note
+  if [ -n "${3:-}" ]; then range=(--ancestry-path "^$3" "$2"); fi
   while IFS= read -r c; do
-    if ssh_signed "$1" "$c"; then echo "$c"; return 0; fi
-  done < <(git -C "$1" rev-list --first-parent -n "$TRACK_MAX" "$2" 2>/dev/null)
+    if who=$(signed_by "$1" "$c" "$file"); then echo "$c${who:+ $who}"; return 0; fi
+  done < <(git -C "$1" rev-list --topo-order -n "$TRACK_MAX" "${range[@]}" 2>/dev/null)
   return 1
 }
 
-# track_info PATH URL BRANCH LINK: where the gitlink LINK of the pattern at PATH stands on BRANCH, in globals:
+# signed_words: how track's and track_row's messages name the commits newest_signed looks through
+signed_words() {
+  if [ -n "$(edge_signers)" ]; then echo "commit signed by a key in ${TUTEUR_SIGNERS_FILE:-.forgejo/allowed_signers}"
+  else echo "SSH-signed commit"; fi
+}
+
+# track_info PATH URL BRANCH LINK: where LINK (the gitlink of the pattern at PATH, or an input's locked rev with PATH
+# "") stands on BRANCH, in globals:
 #   TI_FROM    upstream (BRANCH fetched from URL), local (the pattern's clone's origin/BRANCH: URL unreadable), or ""
-#   TI_TIP     BRANCH's tip; TI_SIGNED its newest SSH-signed commit (upstream only), or ""
+#   TI_TIP     BRANCH's tip; TI_SIGNED its newest signed commit (newest_signed, upstream only): after LINK when LINK
+#              is on BRANCH (LINK itself when nothing after it is, and it is signed), else on the whole branch; or ""
+#   TI_SIGNER  the principal that signed TI_SIGNED, or "" (no signers file)
 #   TI_ON      1 when LINK is on BRANCH (reachable from its tip); TI_BEHIND then the commits from LINK to the tip
 #   TI_AHEAD   1 when TI_SIGNED is a later commit than LINK (tuteur upgrade moves there)
 #   TI_ERR     why URL's BRANCH couldn't be read, or ""
+#   TI_REPO    the repository read (tuteur's fetch of BRANCH, or the pattern's clone)
 track_info() {
-  local path=$1 url=$2 br=$3 link=$4 g
-  TI_FROM="" TI_TIP="" TI_SIGNED="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR=""
+  local path=$1 url=$2 br=$3 link=$4 g got=""
+  TI_FROM="" TI_TIP="" TI_SIGNED="" TI_SIGNER="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR="" TI_REPO=""
   if g=$(branch_fetch "$url" "$br" 2>/dev/null); then
     TI_FROM=upstream
     TI_TIP=$(git -C "$g" rev-parse -q --verify 'refs/tuteur/tip^{commit}')
-    TI_SIGNED=$(newest_signed "$g" refs/tuteur/tip) || TI_SIGNED=""
   else
     TI_ERR=$(branch_error "$url" "$br")
     g=$path
-    if [ -e "$path/.git" ] && TI_TIP=$(git -C "$path" rev-parse -q --verify "refs/remotes/origin/$br^{commit}" 2>/dev/null); then
+    if [ -n "$path" ] && [ -e "$path/.git" ] && TI_TIP=$(git -C "$path" rev-parse -q --verify "refs/remotes/origin/$br^{commit}" 2>/dev/null); then
       TI_FROM=local
     else
       TI_TIP=""; return 0
     fi
   fi
-  # a gitlink the branch's history doesn't have is off it: tuteur upgrade moves it to the newest signed commit
-  if [ -z "$link" ] || ! git -C "$g" cat-file -e "$link^{commit}" 2>/dev/null; then
-    [ -z "$TI_SIGNED" ] || TI_AHEAD=1
-    return 0
-  fi
-  if git -C "$g" merge-base --is-ancestor "$link" "$TI_TIP" 2>/dev/null; then
+  TI_REPO=$g
+  if [ -n "$link" ] && git -C "$g" cat-file -e "$link^{commit}" 2>/dev/null \
+      && git -C "$g" merge-base --is-ancestor "$link" "$TI_TIP" 2>/dev/null; then
     TI_ON=1 TI_BEHIND=$(git -C "$g" rev-list --count "$link..$TI_TIP")
   fi
-  if [ -n "$TI_SIGNED" ] && [ "$TI_SIGNED" != "$link" ] && ! git -C "$g" merge-base --is-ancestor "$TI_SIGNED" "$link" 2>/dev/null; then
-    TI_AHEAD=1
+  [ "$TI_FROM" = upstream ] || return 0
+  if [ -n "$TI_ON" ]; then
+    # after the pin only: forward, never to a commit beside it (a side branch merged later)
+    if got=$(newest_signed "$g" refs/tuteur/tip "$link"); then TI_AHEAD=1
+    elif TI_SIGNER=$(signed_by "$g" "$link" "$(edge_signers)"); then got="$link${TI_SIGNER:+ $TI_SIGNER}"
+    fi
+  else
+    # off the branch (or not in its history): tuteur upgrade moves it to the branch's newest signed commit
+    if got=$(newest_signed "$g" refs/tuteur/tip); then TI_AHEAD=1; else got=""; fi
   fi
+  TI_SIGNED=${got%% *}
+  if [[ $got == *" "* ]]; then TI_SIGNER=${got#* }; else TI_SIGNER=""; fi
   return 0
 }
 # shellcheck disable=SC2034 # TI_ globals are read by the scripts that source this
-TI_FROM="" TI_TIP="" TI_SIGNED="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR=""
+TI_FROM="" TI_TIP="" TI_SIGNED="" TI_SIGNER="" TI_ON="" TI_BEHIND="" TI_AHEAD="" TI_ERR="" TI_REPO=""
 
 # track_why URL BRANCH: why a tracking pattern's row is unknown (track_row wrote it), or nothing
 track_why() {
@@ -493,17 +546,18 @@ pattern_pin() {
   if is_semver "$v"; then echo "untagged:${link:0:12}:$v"; else echo "untagged:${link:0:12}"; fi
 }
 
-# track_row NAME DIR PATH URL BRANCH: row's line for a pattern that follows BRANCH: pinned BRANCH@COMMIT (7), latest
-# BRANCH@ its newest SSH-signed commit (tuteur upgrade's target), status current (the gitlink is that commit or after
-# it on the branch), outdated (before it, or off the branch) or unknown (the branch unreadable, or no signed commit:
-# the reason on stderr, and for track_why); major always -
+# track_row NAME DIR PATH URL BRANCH [LINK]: row's line for a pattern that follows BRANCH (or, with PATH "" and LINK
+# its locked rev, a flake input whose url names BRANCH): pinned BRANCH@COMMIT (7), latest BRANCH@ its newest signed
+# commit after the pin (tuteur upgrade's target), status current (nothing signed after the pin) or outdated (a signed
+# commit after it, or the pin off the branch) or unknown (the branch unreadable, or no signed commit: the reason on
+# stderr, and for track_why); major always -
 track_row() {
   local name=$1 dir=$2 path=$3 url=$4 br=$5 link why="" status latest
-  link=$(gitlink "$path")
+  if [ -n "$path" ]; then link=$(gitlink "$path"); else link=${6:-}; fi
   track_info "$path" "$url" "$br" "$link"
-  if [ -z "$link" ]; then why="$path is not a submodule in the index"
+  if [ -z "$link" ]; then why=${path:+"$path is not a submodule in the index"}; why=${why:-"$name has no locked commit"}
   elif [ "$TI_FROM" != upstream ]; then why=${TI_ERR:-"can't read $br at $url"}
-  elif [ -z "$TI_SIGNED" ]; then why="no SSH-signed commit among the newest $TRACK_MAX on $br's first-parent line at $url"
+  elif [ -z "$TI_SIGNED" ] && [ -z "$TI_ON" ]; then why="no $(signed_words) among the newest $TRACK_MAX on $br at $url"
   fi
   if [ -n "$why" ]; then
     printf '%s\n' "$why" > "$TUTEUR_TMP/branch.$(printf '%s\n%s' "$url" "$br" | cksum | cut -d' ' -f1).why"
@@ -511,10 +565,18 @@ track_row() {
     printf '%s\t%s\t%s\t-\tunknown\t-\n' "$name" "$dir" "$br@${link:0:7}"
     return
   fi
-  if [ -n "$TI_AHEAD" ]; then status=outdated; else status=current; fi
-  latest="$br@${TI_SIGNED:0:7}"
-  [ "$status" = outdated ] || latest="$br@${link:0:7}"
+  if [ -n "$TI_AHEAD" ]; then status=outdated latest="$br@${TI_SIGNED:0:7}"; else status=current latest="$br@${link:0:7}"; fi
   printf '%s\t%s\t%s\t%s\t%s\t-\n' "$name" "$dir" "$br@${link:0:7}" "$latest" "$status"
+}
+
+# input_branch NODE: the branch a root input's flake.nix url names (original.ref, not a tag: refs/heads/ dropped), for
+# a github or git input; nothing for one at a tag, at no ref (the default branch), or of another type
+input_branch() {
+  local ref
+  ref=$(jq -r 'if (.original.type == "github" or .original.type == "git") then .original.ref // "" else "" end' <<<"$1")
+  ref=${ref#refs/heads/}
+  [ -n "$ref" ] && [[ $ref != refs/* ]] && ! is_semver "$ref" && valid_branch "$ref" 2>/dev/null && echo "$ref"
+  return 0
 }
 
 # pattern_row NAME DIR PATH URL: row's line for a registered pattern: track_row for one that follows a branch, else
@@ -534,24 +596,30 @@ own_input() {
   done
 }
 
-# Rows for tuteur's own input and for an input named `pot` pinned at a version tag (DIR `-`, each when the flake
-# has it and no pattern has its name), then for every pattern (pattern_row: one that follows a branch, track_row). pot is the one other input tuteur moves: a
+# Rows for tuteur's own input and for an input named `pot` pinned at a version tag or following a branch (its url
+# names one: track_row) (DIR `-`, each when the flake has it and no pattern has its name), then for every pattern (pattern_row: one that follows a branch, track_row). pot is the one other input tuteur moves: a
 # consumer that runs under pot takes it to build pot-kits (mkFlake), and it moves by the same rule.
 report() {
-  local n ref url name path own
+  local n ref url name path own br
   own=$(own_input "$FLAKE_LOCK")
   if [ -n "$own" ] && ! patterns_registered .gitmodules | cut -f1 | grep -qxF "$own"; then
     n=$(lock_node "$FLAKE_LOCK" "$own")
-    ref=$(pin_ref "$n"); url=$(remote "$n")
-    if [ -z "$url" ] || ! is_semver "$ref"; then
-      ref="untagged:${ref:-$(jq -r '.locked.rev[0:12] // .original.type // "-"' <<<"$n")}"
+    ref=$(pin_ref "$n"); url=$(remote "$n"); br=$(input_branch "$n")
+    if [ -n "$url" ] && [ -n "$br" ]; then
+      track_row "$own" - "" "$url" "$br" "$(jq -r '.locked.rev // empty' <<<"$n")"
+    else
+      if [ -z "$url" ] || ! is_semver "$ref"; then
+        ref="untagged:${ref:-$(jq -r '.locked.rev[0:12] // .original.type // "-"' <<<"$n")}"
+      fi
+      row "$own" - "$url" "$ref"
     fi
-    row "$own" - "$url" "$ref"
   fi
   n=$(lock_node "$FLAKE_LOCK" pot)
   if [ -n "$n" ] && ! patterns_registered .gitmodules | cut -f1 | grep -qxF pot; then
-    ref=$(pin_ref "$n"); url=$(remote "$n")
-    if [ -n "$url" ] && is_semver "$ref"; then row pot - "$url" "$ref"; fi
+    ref=$(pin_ref "$n"); url=$(remote "$n"); br=$(input_branch "$n")
+    if [ -n "$url" ] && is_semver "$ref"; then row pot - "$url" "$ref"
+    elif [ -n "$url" ] && [ -n "$br" ]; then track_row pot - "" "$url" "$br" "$(jq -r '.locked.rev // empty' <<<"$n")"
+    fi
   fi
   while IFS=$'\t' read -r name path url; do
     [ -n "$name" ] || continue

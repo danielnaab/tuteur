@@ -169,7 +169,7 @@ It needs `jq`. A newer major version does not make it fail: that pin's status st
 - **All or nothing.** `upgrade` reads every provider's tags first, and changes nothing if one cannot be read
   or a named tag does not exist.
 - **tuteur's own pin.** Its pin moves first, then the rest of the upgrade runs the new version. Pin tuteur to a
-  tag (`github:danielnaab/tuteur/v0.4.2`): a pin to the `v2` branch is never moved.
+  tag (`github:danielnaab/tuteur/v0.4.2`); a development repository may name a branch instead (below).
 - **Without `upgrade`.** To move a pattern yourself:
   `git -C .patterns/NAME fetch --tags && git -C .patterns/NAME checkout --detach v1.1.0 && git add .patterns/NAME`.
 - **From outside the repository.** `outdated`, `changelog`, `upgrade` and `migrate` also run from tuteur's
@@ -183,6 +183,12 @@ signed commit; commit both. From then on `upgrade` (and the weekly upgrade) move
 and `outdated` says how far behind `main` it is. `nix run .#tuteur -- untrack NAME` goes back to the newest release
 ([track and untrack](../reference/commands.md#track-and-untrack)). Keep release tags in any repository others
 depend on.
+
+tuteur's own input and `pot` follow a branch when their url names it (`github:danielnaab/tuteur/main`): `upgrade`
+moves them in `flake.lock` alone, keeping `flake.nix` and the lock's branch, to the branch's newest signed commit.
+"Signed" means signed by a key in the repository's `.forgejo/allowed_signers`: under pot, keep it to the keys of the
+root's `edgeSigners`, so the commit tuteur picks is one pot accepts without a grant
+([A branch's newest signed commit](../reference/commands.md#a-branchs-newest-signed-commit)).
 
 ### Cross a major version
 
