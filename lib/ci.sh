@@ -244,7 +244,7 @@ pr() {
       title="[checks failing] tuteur: upgrade"
       printf '> [!WARNING]\n> **`nix flake check` fails on this branch.** The upgrade is pushed so the breakage can be read. Fix your own files on a branch made from this one: the next run force-pushes `%s`. If the provider broke something, tell its maintainers.\n\n' "$BRANCH"
     fi
-    printf 'Moved by `nix run .#tuteur upgrade` (tuteur'"'"'s own pin, patterns behind the newest tag of their pinned major, and patterns that follow a branch, to its newest signed commit):\n\n%s\n' "${moved:-"- (see the commit)"$'\n'}"
+    printf 'Moved by `nix run .#tuteur upgrade` (tuteur'"'"'s own pin, patterns behind the newest tag of their pinned major, and patterns and inputs that follow a branch, to its newest signed commit):\n\n%s\n' "${moved:-"- (see the commit)"$'\n'}"
     if [ -n "$held" ]; then printf 'Not taken: a breaking version (a new major, or a new 0.y below 1.0) is the provider saying something breaks. Read its CHANGELOG (an **Upgrading** section, if it has one), then name it:\n\n%s\n' "$held"; fi
     if [ -n "$failing" ]; then
       printf '## Failing checks\n\n'

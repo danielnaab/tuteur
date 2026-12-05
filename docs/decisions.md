@@ -92,12 +92,20 @@ tuteur's own pin and a consumer's `pot` input follow the same rule.
 A repository where an ecosystem is developed (potting-shed, for tuteur's own providers) wants each provider's
 `main` as soon as it lands, without a release in between. Such a pattern names its branch in `.gitmodules`
 (`branch = main`, the key `git submodule update --remote` reads); `check` accepts a gitlink reachable from that
-branch upstream, still filled, clean and at its gitlink; `upgrade` moves it to the newest commit on the branch's
-first-parent line that carries an SSH signature. A merge commit that GitHub's button made carries none, so a
-provider whose consumers follow its branch keeps `main` signed (fast-forward merges). tuteur only looks for a
-signature: who may sign is the root's to say, and [pot](https://github.com/danielnaab/pot) verifies it when it
-accepts a pin move. It is opt-in per pattern; without `branch`, a pattern keeps the tag rule, and a repository
-that others depend on stays on release tags.
+branch upstream, still filled, clean and at its gitlink; `upgrade` moves it to the newest commit after it on the
+branch whose signature verifies against the repository's signers file. tuteur's own input and `pot` follow a branch
+the same way when their `flake.nix` url names one, moved in `flake.lock` alone. It is opt-in per pattern and per
+input; without `branch`, a pattern keeps the tag rule, and a repository that others depend on stays on release tags.
+
+Who may sign is the root's to say: [pot](https://github.com/danielnaab/pot) verifies each moved pin against its
+root's `edgeSigners` when it accepts an edge move. tuteur 0.4 took any SSH signature on the branch's first-parent
+line, and picked commits pot refused (a contributor's key outside `edgeSigners`) while missing the ones it would take
+(the second parent of a GitHub merge commit, which GitHub signs with its own GPG key). Now tuteur walks every
+parent in topological order from the tip, after the pin only (forward, never beside it), and verifies against the
+repository's `.forgejo/allowed_signers` (or `TUTEUR_SIGNERS_FILE`). It does not read pot's root: the root manifest is
+not a contract, CI runners have no root, and tuteur would depend on pot in a new way. The repository keeps the edge
+signers' keys in its signers file, which `ci signers` already protects (a change to it needs a person's signature).
+If the two drift, tuteur offers a commit pot refuses, and pot asks: the gate stays pot's.
 
 `tuteur track NAME [BRANCH]` and `tuteur untrack NAME[@TAG]` switch, rather than a flag on `upgrade`: a switch
 edits `.gitmodules`, which `upgrade` never does, and is a person's decision, like a breaking version.

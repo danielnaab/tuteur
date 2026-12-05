@@ -3,24 +3,30 @@
 #
 #   outdated  for tuteur itself, an input named pot (at a version tag) and each pattern, its pinned tag,
 #             the newest tag upstream within that series (its major; below 1.0, its 0.y), and the newest
-#             of a later series (a breaking version) if there is one. A pattern that follows a branch:
-#             its commit, the branch's newest signed commit, and how far behind the branch it is.
+#             of a later series (a breaking version) if there is one. A pattern that follows a branch, or
+#             tuteur's or pot's input whose url names one: its commit, the branch's newest signed commit
+#             after it, and how far behind the branch it is.
 #   upgrade   move each named one (default: every outdated one) to TAG (default: the newest of
 #             its pinned major). Prints nothing to do when nothing is. Only NAME@TAG crosses a
 #             series. NAME `tuteur` (or `graft`) is the repo's own tuteur input: it moves first (flake.nix
 #             and flake.lock), then the new version writes its patterns README and workflows (its
 #             lib/refresh.sh). NAME `pot` moves flake.nix and flake.lock alone. A pattern that follows a
-#             branch moves to the branch's newest SSH-signed commit (NAME@TAG is refused: tuteur untrack).
+#             branch moves to the branch's newest signed commit (NAME@TAG is refused: tuteur untrack); an
+#             input that follows one moves in flake.lock alone.
 #   changelog what upgrade would take, before taking it: each named one's (default: each outdated
 #             one's) CHANGELOG.md sections between its pinned tag and TAG (default: the newest of
 #             its pinned major), Upgrading subsections first, or its commits. Changes nothing.
 #   track NAME [BRANCH]
 #             make pattern NAME follow BRANCH (default main) instead of release tags, an opt-in for a
 #             development repository: .gitmodules' branch = BRANCH, and the gitlink at the branch's
-#             newest SSH-signed commit; staged.
+#             newest signed commit; staged.
 #   untrack NAME[@TAG]
 #             back to release tags: remove the branch from .gitmodules, and move to TAG (default: the
 #             newest release of the major of the newest release behind the gitlink); staged.
+#
+# A branch's newest signed commit: the newest reachable from its tip (every parent, topological from the tip), after
+# the pin, whose signature verifies against the repository's .forgejo/allowed_signers (or TUTEUR_SIGNERS_FILE); any
+# SSH signature when there is no such file.
 #
 # All of them read the repo as data. A pattern's pin is its gitlink (the commit the index records) and
 # its upstream the URL in .gitmodules; its version is the highest semver tag upstream at that commit
@@ -47,7 +53,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 node() { lock_node "$FLAKE_LOCK" "$1"; }
 
 # URLS: name<TAB>url for every row (tuteur's, then the patterns'), for upgrade and changelog; TRACK: each pattern
-# that follows a branch, its branch
+# that follows a branch, and tuteur's own input and pot when their url names a branch, its branch
 declare -A URLS=() PATHS=() TRACK=()
 
 # OWN: the name of tuteur's own input (own_input: tuteur, else graft), or ""
@@ -55,9 +61,14 @@ OWN=""
 urls() {
   local name path url n
   OWN=$(own_input "$FLAKE_LOCK")
-  if [ -n "$OWN" ]; then URLS[$OWN]=$(remote "$(node "$OWN")"); fi
-  n=$(node pot)
-  if [ -n "$n" ]; then URLS[pot]=$(remote "$n"); fi
+  for name in "$OWN" pot; do
+    [ -n "$name" ] || continue
+    n=$(node "$name")
+    [ -n "$n" ] || continue
+    URLS[$name]=$(remote "$n")
+    TRACK[$name]=$(input_branch "$n")
+    if [ -z "${URLS[$name]}" ] || [ -z "${TRACK[$name]}" ]; then unset "TRACK[$name]"; fi
+  done
   while IFS=$'\t' read -r name path url; do
     [ -n "$name" ] || continue
     URLS[$name]=$url PATHS[$name]=$path
@@ -66,18 +77,23 @@ urls() {
   done < <(patterns_registered .gitmodules)
 }
 
+# pin_link NAME: the commit NAME is pinned at: a pattern's gitlink, or an input's locked rev
+pin_link() {
+  if [ -n "${PATHS[$1]:-}" ]; then gitlink "${PATHS[$1]}"; else jq -r '.locked.rev // empty' <<<"$(node "$1")"; fi
+}
+
 cmd_outdated() {
   local rows tracks="{}" name path url br link lines=()
   rows=$(report)
   urls
-  # the patterns that follow a branch: their branch, and how far behind its tip the gitlink is
+  # the patterns and inputs that follow a branch: their branch, and how far behind its tip the pin is
   for name in "${!TRACK[@]}"; do
-    br=${TRACK[$name]} path=${PATHS[$name]} url=${URLS[$name]}
-    link=$(gitlink "$path")
+    br=${TRACK[$name]} path=${PATHS[$name]:-} url=${URLS[$name]}
+    link=$(pin_link "$name")
     track_info "$path" "$url" "$br" "$link"
     tracks=$(jq -c --arg n "$name" --arg b "$br" --arg k "$TI_BEHIND" '.[$n] = {branch: $b, behind: (if $k == "" then null else ($k | tonumber) end)}' <<<"$tracks")
     if [ -n "$TI_ON" ]; then
-      lines+=("tuteur: $name follows $br at ${link:0:7}: $TI_BEHIND behind its tip${TI_SIGNED:+, whose newest signed commit is ${TI_SIGNED:0:7}}")
+      lines+=("tuteur: $name follows $br at ${link:0:7}: $TI_BEHIND behind its tip${TI_SIGNED:+, whose newest signed commit is ${TI_SIGNED:0:7}}${TI_SIGNER:+ ($TI_SIGNER)}")
     elif [ -n "$TI_TIP" ]; then
       lines+=("tuteur: $name follows $br, but ${link:0:7} is not on it: tuteur upgrade $name moves it there")
     fi
@@ -85,7 +101,7 @@ cmd_outdated() {
   if [ "$json" = 1 ]; then
     jq -R -s -c --argjson tracks "$tracks" 'split("\n") | map(select(length>0) | split("\t")
       | {name:.[0], dir:.[1], pinned:.[2], latest:.[3], status:.[4], major:(if .[5]=="-" then null else .[5] end)}
-      | if $tracks[.name] and .dir != "-" then . + $tracks[.name] else . end)' <<<"$rows"
+      | if $tracks[.name] then . + $tracks[.name] else . end)' <<<"$rows"
   elif [ -z "$rows" ]; then
     echo "tuteur: no patterns here (no README.md carrying tuteur's marker), and no tuteur input"
   else
@@ -121,14 +137,19 @@ retarget() {
   printf '%s\n' "$text" > "$FLAKE_NIX"
 }
 
-# The source of tuteur at TAG on the upstream of the repo's own input (OWN).
+# The source of tuteur at TAG on the upstream of the repo's own input (OWN); with REV, at that commit (an input that
+# follows a branch: input_ref).
 tuteur_src() {
   local n ref tag=$1 path
   n=$(node "$OWN")
-  # a git input's ref as flake.nix spells it: refs/tags/TAG, or TAG
-  ref=$(jq -r --arg t "$tag" 'if .original.type=="github" then "github:\(.original.owner)/\(.original.repo)/\($t)"
-                              elif .original.type=="git" then "git+\(.original.url)?ref=\(if (.original.ref // "") | startswith("refs/tags/") then "refs/tags/" else "" end)\($t)"
-                              else empty end' <<<"$n")
+  if [ -n "${2:-}" ]; then
+    ref=$(input_ref "$n" "$2")
+  else
+    # a git input's ref as flake.nix spells it: refs/tags/TAG, or TAG
+    ref=$(jq -r --arg t "$tag" 'if .original.type=="github" then "github:\(.original.owner)/\(.original.repo)/\($t)"
+                                elif .original.type=="git" then "git+\(.original.url)?ref=\(if (.original.ref // "") | startswith("refs/tags/") then "refs/tags/" else "" end)\($t)"
+                                else empty end' <<<"$n")
+  fi
   [ -n "$ref" ] || die "can't fetch this repo's tuteur input ($(jq -r .locked.type <<<"$n"))"
   # through an empty fetch cache, as flake_update re-locks it: the tag's own tree
   path=$(nix_clean flake prefetch --json "$ref" | jq -r .storePath) || die "can't fetch tuteur at $ref"
@@ -182,6 +203,55 @@ path_dirt() {
   [ -z "$dirt" ] || die "$1: uncommitted edits in $2 ($dirt); nothing changed: commit them in the provider, or git -C $2 checkout -- ."
 }
 
+# input_ref NODE REV: a flake reference to the input NODE (a root input's lock node) at commit REV, for
+# --override-input: github:OWNER/REPO/REV, or git+URL?ref=BRANCH&rev=REV, with the input's other attributes (dir,
+# host, submodules, ...) as its flake.nix url gives them
+input_ref() {
+  jq -r --arg r "$2" '.original as $o
+    | ($o | del(.type, .owner, .repo, .url, .ref, .rev) | to_entries
+       | map("\(.key)=\(if .value == true then "1" elif .value == false then "0" else (.value | tostring | @uri) end)")) as $q
+    | if $o.type == "github" then "github:\($o.owner)/\($o.repo)/\($r)" + (if ($q | length) > 0 then "?" + ($q | join("&")) else "" end)
+      elif $o.type == "git" then "git+\($o.url)?" + ((["ref=\($o.ref | @uri)", "rev=\($r)"] + $q) | join("&"))
+      else empty end' <<<"$1"
+}
+
+# move_input NAME BRANCH REV: lock the input NAME, whose flake.nix url names BRANCH, at REV: flake.nix as it is, and in
+# flake.lock its original (ref BRANCH) kept, its locked rev REV, and its own inputs re-locked as REV's flake.lock locks
+# them (nix flake lock --override-input, through an empty fetch cache). Then the check pot makes of an edge move: each
+# other node the move added or changed is locked as in REV's own flake.lock, else a note that pot will ask.
+move_input() {
+  local name=$1 br=$2 rev=$3 n ref before g lock_path theirs bad
+  n=$(node "$name")
+  ref=$(input_ref "$n" "$rev")
+  [ -n "$ref" ] || die "$name: can't move a $(jq -r .original.type <<<"$n") input to a commit"
+  before=$(mktemp -p "$TUTEUR_TMP")
+  cp "$FLAKE_LOCK" "$before"
+  if [ "$FLAKE" = . ]; then
+    nix_clean flake lock --override-input "$name" "$ref" >/dev/null 2>&1 || nix_clean flake lock --override-input "$name" "$ref"
+  else
+    nix_clean flake lock "$FLAKE_REF" --override-input "$name" "$ref" >/dev/null 2>&1 || nix_clean flake lock "$FLAKE_REF" --override-input "$name" "$ref"
+  fi
+  n=$(node "$name")
+  # shellcheck disable=SC2016 # jq's $r and $b
+  jq -e --arg r "$rev" --arg b "$br" '.locked.rev == $r and ((.original.ref // "") | sub("^refs/heads/"; "")) == $b' <<<"$n" >/dev/null \
+    || die "$name: flake.lock doesn't hold it at $br@${rev:0:12} after nix flake lock (above); look at git diff $FLAKE_LOCK"
+  # its own lock, from tuteur's fetch of the branch
+  g=$(branch_fetch "${URLS[$name]}" "$br" 2>/dev/null) || g=""
+  lock_path=$(jq -r '[(.locked.dir // "" | sub("^/+"; "") | sub("/+$"; "")), "flake.lock"] | map(select(. != "")) | join("/")' <<<"$n")
+  theirs=$(mktemp -p "$TUTEUR_TMP")
+  if [ -z "$g" ] || ! git -C "$g" cat-file blob "$rev:$lock_path" > "$theirs" 2>/dev/null; then echo '{"nodes":{}}' > "$theirs"; fi
+  # shellcheck disable=SC2016 # jq's $name, $old, $theirs
+  bad=$(jq -r -n --arg name "$name" --slurpfile old "$before" --slurpfile new "$FLAKE_LOCK" --slurpfile theirs "$theirs" '
+    def canon: walk(if type == "object" then to_entries | sort_by(.key) | from_entries else . end) | tojson;
+    ($new[0].nodes) as $n | ($old[0].nodes) as $o | ($n[$new[0].root // "root"].inputs[$name]) as $self
+    | ([$theirs[0].nodes[]? | objects | .locked // empty | canon]) as $known
+    | $n | to_entries[] | select(.key != ($new[0].root // "root") and .key != $self and $o[.key] != .value)
+    | select(.value.locked and ((.value.locked | canon) as $l | $known | index($l) | not)) | .key')
+  if [ -n "$bad" ]; then
+    echo "tuteur: $name: flake.lock's $(paste -sd ' ' <<<"$bad") moved, and is not as ${rev:0:12}'s own flake.lock locks it: pot will ask for a grant for this move" >&2
+  fi
+}
+
 cmd_upgrade() {
   local rows want=() name dir pinned latest status major target named spec plan=() held=() src="" moved_tuteur="" text path dirt inputs=()
   declare -A TO=()
@@ -192,6 +262,9 @@ cmd_upgrade() {
     for spec in "${want[@]}"; do
       cut -f1 <<<"$rows" | grep -qxF -- "${spec%%@*}" || die "no pattern (or tuteur input) named ${spec%%@*}"
       if [[ $spec == *@* ]] && [ -n "${TRACK[${spec%%@*}]:-}" ]; then
+        if [ -z "${PATHS[${spec%%@*}]:-}" ]; then
+          die "${spec%%@*} follows ${TRACK[${spec%%@*}]}, not release tags; nothing changed: tuteur upgrade ${spec%%@*} takes the branch's newest signed commit; for a release tag, name it in ${spec%%@*}'s url in $FLAKE_NIX"
+        fi
         die "${spec%%@*} follows ${TRACK[${spec%%@*}]}, not release tags; nothing changed: tuteur upgrade ${spec%%@*} takes the branch's newest signed commit, and tuteur untrack ${spec} goes back to a release tag"
       fi
     done
@@ -207,6 +280,20 @@ cmd_upgrade() {
       track_info "$path" "${URLS[$name]}" "${TRACK[$name]}" "$(gitlink "$path")"
       [ -n "$TI_AHEAD" ] || continue
       path_dirt "$name" "$path"
+      TO[$name]=$TI_SIGNED
+      plan+=("$name"$'\t'"$dir"$'\t'"$pinned"$'\t'"$latest")
+      continue
+    fi
+    # tuteur's own input or pot, its url naming a branch: the same, in flake.lock
+    if [ "$dir" = - ] && [ -n "${TRACK[$name]:-}" ]; then
+      if [ ${#want[@]} -gt 0 ] && ! printf '%s\n' "${want[@]}" | grep -qxF -- "$name"; then continue; fi
+      [ "$status" = outdated ] || continue
+      if [ ${#want[@]} -eq 0 ] && [ "$name" = "$OWN" ] && [ -n "${CI:-}" ] && [ -z "${TUTEUR_CI:-}" ]; then
+        echo "tuteur: not moving tuteur itself from a CI job that isn't tuteur ci (copy tuteur's template/.forgejo/workflows/ workflows)" >&2
+        continue
+      fi
+      track_info "" "${URLS[$name]}" "${TRACK[$name]}" "$(pin_link "$name")"
+      [ -n "$TI_AHEAD" ] || continue
       TO[$name]=$TI_SIGNED
       plan+=("$name"$'\t'"$dir"$'\t'"$pinned"$'\t'"$latest")
       continue
@@ -262,7 +349,7 @@ cmd_upgrade() {
   for spec in "${plan[@]}"; do
     IFS=$'\t' read -r name dir pinned target <<<"$spec"
     if [ "$dir" != - ] || [ "$name" != "$OWN" ]; then continue; fi
-    src=$(tuteur_src "$target") || exit 1
+    src=$(tuteur_src "$target" "${TO[$name]:-}") || exit 1
     [ -f "$src/lib/refresh.sh" ] || die "$name $target has no lib/refresh.sh, so tuteur upgrade can't hand it this repository; move it by hand"
     moved_tuteur="$spec"
   done
@@ -278,6 +365,11 @@ cmd_upgrade() {
   fi
   for spec in "${inputs[@]}"; do
     IFS=$'\t' read -r name dir pinned target <<<"$spec"
+    if [ -n "${TO[$name]:-}" ]; then
+      echo "tuteur: $name $pinned -> $target"
+      move_input "$name" "${TRACK[$name]}" "${TO[$name]}"
+      continue
+    fi
     text=$(retarget_text "$name" "$pinned" "$target" < "$FLAKE_NIX") || exit 1
     echo "tuteur: $name $pinned -> $target"
     printf '%s\n' "$text" > "$FLAKE_NIX"
@@ -338,13 +430,14 @@ cmd_changelog() {
     fi
     [ "$status" != unknown ] || unknown=1
     j=null
-    if [ "$dir" != - ] && [ -n "${TRACK[$name]:-}" ]; then
-      # a pattern that follows a branch: the commits up to the branch's newest signed one
+    if [ -n "${TRACK[$name]:-}" ]; then
+      # a pattern or input that follows a branch: the commits up to the branch's newest signed one
       if [ "$status" = outdated ]; then
-        rev=$(gitlink "${PATHS[$name]}")
-        track_info "${PATHS[$name]}" "${URLS[$name]}" "${TRACK[$name]}" "$rev"
+        rev=$(pin_link "$name")
+        track_info "${PATHS[$name]:-}" "${URLS[$name]}" "${TRACK[$name]}" "$rev"
+        if [ "$dir" = - ]; then n=$(node "$name"); else n=$(pattern_node "${URLS[$name]}" "${TRACK[$name]}"); fi
         echo "tuteur: reading what changed upstream in $name" >&2
-        j=$(upstream_range "$name" "$(pattern_node "${URLS[$name]}" "${TRACK[$name]}")" "$rev" "$TI_SIGNED" "" "${TRACK[$name]}") || exit 1
+        j=$(upstream_range "$name" "$n" "$rev" "$TI_SIGNED" "" "${TRACK[$name]}") || exit 1
       fi
     elif [ "$status" != untagged ] && [ "$status" != unknown ] && newer "$pinned" "$target"; then
       echo "tuteur: reading what changed upstream in $name" >&2
@@ -396,7 +489,8 @@ after_move() {
 }
 
 # track NAME [BRANCH]: the pattern follows BRANCH (default main): .gitmodules' branch, and the gitlink at the
-# branch's newest SSH-signed commit (first-parent from the tip; a GitHub merge commit carries none), staged
+# branch's newest signed commit (newest_signed: every parent, topological from the tip; a GitHub merge commit carries
+# no SSH signature), staged
 cmd_track() {
   local name=${1:-} br=${2:-main} path url sec link g target
   if [ $# -lt 1 ] || [ $# -gt 2 ]; then bad_arg "track takes a pattern's name, and a branch (default main)"; fi
@@ -412,7 +506,8 @@ cmd_track() {
   path_dirt "$name" "$path"
   g=$(branch_fetch "$url" "$br") || die "$name: can't read $br at $url (above); nothing changed"
   target=$(newest_signed "$g" refs/tuteur/tip) \
-    || die "$name: no SSH-signed commit among the newest $TRACK_MAX on $br's first-parent line at $url; nothing changed: tuteur follows a branch only at signed commits"
+    || die "$name: no $(signed_words) among the newest $TRACK_MAX on $br at $url; nothing changed: tuteur follows a branch only at signed commits"
+  target=${target%% *}
   git config -f .gitmodules "submodule.$sec.branch" "$br"
   git add -- .gitmodules
   move_commit "$name" "$path" "$url" "$br" "$target"

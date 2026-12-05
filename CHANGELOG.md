@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **A branch's newest signed commit is an edge signer's.** For a pattern that follows a branch (`track`, `upgrade`,
+  `outdated`, `changelog`), tuteur walked the branch's first-parent line and took any SSH signature. It now takes the
+  newest commit reachable from the tip through every parent, in topological order (so the second parent of a GitHub
+  merge commit, which GitHub signs with its GPG key, is found), after the pin only (forward, never to a commit beside
+  it), whose signature verifies against the repository's `.forgejo/allowed_signers`, or the file
+  `TUTEUR_SIGNERS_FILE` names. `outdated` names the signer. Without a signers file any SSH signature still counts, and
+  tuteur says so. The file is tuteur's copy of the keys pot's root trusts as `edgeSigners`: tuteur doesn't read pot's
+  root ([decisions](docs/decisions.md#a-development-repository-may-follow-a-branch),
+  [A branch's newest signed commit](docs/reference/commands.md#a-branchs-newest-signed-commit)). Found by
+  potting-shed's first edge move: tuteur offered a notebook-kit commit signed by a key outside `edgeSigners`, and
+  passed over v3.2.0's.
+- **tuteur's own input and `pot` follow a branch their url names.** `github:danielnaab/tuteur/main` (or
+  `git+…?ref=main`) showed as `untagged` (`pot`: no row) and never moved. Now `outdated` shows its commit, the
+  branch's newest signed commit after it and how far behind it is (`--json`: `branch`, `behind`); `upgrade` moves it
+  in `flake.lock` alone (`nix flake lock --override-input NAME …/COMMIT` through an empty fetch cache: `flake.nix`
+  byte for byte, `original.ref` still the branch, its own inputs as the commit's own `flake.lock` locks them, which
+  tuteur checks as pot does); `changelog` lists the commits. `NAME@TAG` is refused, as for a pattern. tuteur's own
+  input runs the new commit's `lib/refresh.sh`, as for a tag. Inputs at a tag, or naming no ref, are unchanged.
+
+### Upgrading
+
+- A repository whose tuteur or `pot` url names a branch now has them moved by `tuteur upgrade` and the weekly
+  upgrade, to the branch's newest signed commit. Under pot's edge moves, keep `.forgejo/allowed_signers` to the keys
+  of the root's `edgeSigners`, so the commit tuteur picks keeps the grant. A branch tuteur can't read, or with no
+  signed commit when the pin is off it, makes the row `unknown`, and `upgrade` with no names stops, as for a pattern.
+
 ## v0.4.2 - 2026-12-02
 
 - **`tuteur release check [-C REPO] [--branch NAME] [--json] VERSION [COMMIT]`:** whether a provider's commit

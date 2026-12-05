@@ -144,9 +144,9 @@ Every command first refuses a README that carries graft's marker,
 | `check [-C REPO] [--committed]` | Fails unless every rule in [Check](#check) holds. |
 | `status [-C REPO] [--json]` | For tuteur and each pattern: the pin, the tag it is at, whether it is registered, filled and clean, the newest release, and `check`'s messages. Changes nothing; exit 0 whatever their state. `--json` prints [status/1](../../contracts/status-1.md). See [status](#status). |
 | `try [-C REPO] [NAME...]`, `try [-C REPO] --stop` | Makes Nix builds read the patterns' working trees, reports what each build will see, and prints the `git add` that makes the named patterns' (default: all) new files visible; `--stop` undoes it. See [try](#try). |
-| `outdated [-C REPO] [--json]` | For tuteur, an input named `pot` at a version tag, and each pattern: the pinned version, the newest version in its series, the status, and the newest breaking version. A pattern that follows a branch: its commit, the branch's newest signed commit, and how far behind the branch it is. |
+| `outdated [-C REPO] [--json]` | For tuteur, an input named `pot` at a version tag or a branch, and each pattern: the pinned version, the newest version in its series, the status, and the newest breaking version. A pattern, or tuteur's or pot's input, that follows a branch: its commit, the branch's newest signed commit, and how far behind the branch it is. |
 | `changelog [-C REPO] [--json] [NAME[@TAG]...]` | Each provider's CHANGELOG sections between the pin and the target, **Upgrading** first, or its commits. Changes nothing. |
-| `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. A pattern that follows a branch moves to the branch's newest signed commit. |
+| `upgrade [-C REPO] [NAME[@TAG]...]` | Moves pins. With no names: tuteur, `pot` and every outdated pattern, each in its series (its major; below 1.0, its `0.y`). `NAME@TAG` is the only way to cross into a breaking version. A pattern, or tuteur's or pot's input, that follows a branch moves to the branch's newest signed commit. |
 | `track [-C REPO] NAME [BRANCH]`, `untrack [-C REPO] NAME[@TAG]` | Makes a pattern follow `BRANCH` (default `main`) instead of release tags, an opt-in for a development repository; `untrack` goes back to a release tag. See [track and untrack](#track-and-untrack). |
 | `migrate [-C REPO] [--base REF] [--no-check] [--json]` | Prints a migration brief for an upgraded branch. |
 | `ci check\|upgrade\|pr\|signers` | The steps of tuteur's workflows. See [CI](#ci). |
@@ -408,25 +408,47 @@ the gitlink's first 12 hex digits, and, for a filled pattern with a release behi
 and `PINNED` the pattern's local tag, or the commit.
 
 The rows of `DIR` `-` are flake inputs, from `flake.lock`: tuteur's own pin, the input named `tuteur` (else
-`graft`; a `path:` tuteur shows `path`, `untagged`), then an input named `pot` when its ref is a version tag (none
-otherwise). An input by either name is left out when a pattern has its name. A `git+https://…?ref=refs/tags/vX`
+`graft`; a `path:` tuteur shows `path`, `untagged`), then an input named `pot` when its ref is a version tag or a
+branch (none otherwise). A `github:` or `git` input whose `flake.nix` url names a branch (`github:OWNER/REPO/main`,
+`git+https://…?ref=main`) follows it, as a pattern that follows a branch does (below), its commit the lock's
+`locked.rev`; one that names no ref (the default branch) stays `untagged`. An input by either name is left out when a pattern has its name. A `git+https://…?ref=refs/tags/vX`
 input (Nix reads a bare `ref` as a branch) is at the tag `vX`, and `upgrade` keeps that spelling.
 
-A pattern that follows a branch ([track](#track-and-untrack)) has `PINNED` `BRANCH@COMMIT` (seven hex digits),
-`LATEST` `BRANCH@` the branch's newest SSH-signed commit (what `upgrade` takes), `STATUS` `current` when the gitlink
-is that commit or later on the branch, `outdated` when it is earlier or off the branch, `unknown` when the branch
-can't be read or has no signed commit among its newest 200 (first parent), and `BREAKING` `-`. A line after the
-table says how far behind it is:
+A pattern that follows a branch ([track](#track-and-untrack)), or an input that does, has `PINNED` `BRANCH@COMMIT`
+(seven hex digits), `LATEST` `BRANCH@` the branch's newest signed commit after the pin (what `upgrade` takes),
+`STATUS` `outdated` when there is one or the pin is off the branch, else `current`, `unknown` when the branch can't
+be read, or the pin is off it and it has no signed commit among its newest 200, and `BREAKING` `-`. A line after the
+table says how far behind it is, and who signed:
 
 ```
-NAME  DIR        PINNED        LATEST        STATUS    BREAKING
-nk    .patterns  main@3c1d2e9  main@8f0a4b1  outdated  -
-tuteur: nk follows main at 3c1d2e9: 3 behind its tip, whose newest signed commit is 8f0a4b1
+NAME   DIR        PINNED        LATEST        STATUS    BREAKING
+graft  -          main@869879b  main@0a1b2c3  outdated  -
+nk     .patterns  main@3c1d2e9  main@8f0a4b1  outdated  -
+tuteur: graft follows main at 869879b: 4 behind its tip, whose newest signed commit is 0a1b2c3 (agent@oak)
+tuteur: nk follows main at 3c1d2e9: 3 behind its tip, whose newest signed commit is 8f0a4b1 (agent@oak)
 ```
+
+#### A branch's newest signed commit
+
+The newest commit reachable from the branch's tip, through every parent, in topological order from the tip (a
+merge's merged side comes before the line it merged into, so the second parent of a GitHub merge commit is found),
+among the newest 200 (`TUTEUR_TRACK_MAX`), whose commit signature verifies (`git verify-commit`) against the
+repository's signers file: `.forgejo/allowed_signers` at its top, the file [`ci signers`](#ci) and
+[`release verify`](#release-verify) read, or the file `TUTEUR_SIGNERS_FILE` names (a path from the top, or
+absolute). When the pin is on the branch, only commits after it count: a move goes forward, never to a commit
+beside it (a side branch merged later). A GitHub merge commit carries a GPG signature of GitHub's, never an SSH
+one, so it is passed over.
+
+pot decides whether a pin move keeps a grant, against its root's `edgeSigners`
+([edge moves](https://github.com/danielnaab/pot/blob/main/docs/reference/pot.md#edge-moves)); tuteur can't read the
+root (it isn't a contract, and CI has none), so the repository keeps the same keys in its signers file, and tuteur
+picks the commit pot will take. Without a signers file any SSH signature counts, as tuteur 0.4 took, and tuteur
+says so: `tuteur: no .forgejo/allowed_signers here (nor TUTEUR_SIGNERS_FILE): a branch's newest signed commit is its
+newest SSH-signed one, whoever signed it; pot may still ask for a grant`.
 
 In `--json`, the field `major` holds `BREAKING`'s value, the newest breaking version (its name stays: a field is an
-interface), and is `null` when there is none. A pattern that follows a branch also has `branch` and `behind` (the
-commits from its gitlink to the branch's tip; `null` when it is not on the branch). With nothing to list:
+interface), and is `null` when there is none. A pattern or input that follows a branch also has `branch` and
+`behind` (the commits from its pin to the branch's tip; `null` when it is not on the branch). With nothing to list:
 `tuteur: no patterns here (no README.md carrying tuteur's marker), and no tuteur input`.
 
 ### upgrade
@@ -462,12 +484,21 @@ commits from its gitlink to the branch's tip; `null` when it is not on the branc
   - `tuteur: pa: no tag v1.9.0 upstream; nothing changed`
   - `tuteur: pa: can't tell whether v1.0.0 is current (see above); nothing changed`
   - `tuteur: no pattern (or tuteur input) named X`
-- A pattern that follows a branch ([track](#track-and-untrack)) moves to the newest commit on the branch's
-  first-parent line, among its newest 200, that carries an SSH signature (`gpgsig` with an SSH signature; a GitHub
-  merge commit carries none, so it is passed over), when that is later than its gitlink:
-  `tuteur: nk main@3c1d2e9 -> main@8f0a4b1`. tuteur only looks for a signature; pot verifies who made it. A filled
-  pattern also fetches the branch into its `origin/BRANCH`. `NAME@TAG` is refused:
+- A pattern that follows a branch ([track](#track-and-untrack)) moves to the branch's
+  [newest signed commit](#a-branchs-newest-signed-commit) after its gitlink:
+  `tuteur: nk main@3c1d2e9 -> main@8f0a4b1`. A filled pattern also fetches the branch into its `origin/BRANCH`.
+  `NAME@TAG` is refused:
   `tuteur: nk follows main, not release tags; nothing changed: tuteur upgrade nk takes the branch's newest signed commit, and tuteur untrack nk@v1.2.0 goes back to a release tag`.
+- tuteur's own input and `pot`, when their `flake.nix` url names a branch, move the same way, in `flake.lock` alone:
+  `nix flake lock --override-input NAME github:OWNER/REPO/COMMIT` (a `git` input: `git+URL?ref=BRANCH&rev=COMMIT`)
+  through the same empty fetch cache, so `flake.nix` stays byte for byte, the lock's `original.ref` stays the branch,
+  and the input's own inputs are locked as the commit's own `flake.lock` locks them (`tuteur: graft main@869879b ->
+  main@0a1b2c3`). That is the move pot accepts as an edge move; tuteur checks the last part as pot does, and when a
+  node the move added or changed is not in the commit's own lock it says so: `tuteur: pot: flake.lock's NODE moved,
+  and is not as COMMIT's own flake.lock locks it: pot will ask for a grant for this move`. tuteur's own input then
+  runs the new commit's `lib/refresh.sh`, as for a tag. `NAME@TAG` is refused: `tuteur: graft follows main, not
+  release tags; nothing changed: tuteur upgrade graft takes the branch's newest signed commit; for a release tag,
+  name it in graft's url in flake.nix`.
 - A git flake build ignores a staged gitlink while the rest of the tree is clean: commit the upgrade on a
   branch before `nix flake check` ([Take a newer version by hand](../guides/upgrade.md)).
 
@@ -476,7 +507,8 @@ commits from its gitlink to the branch's tip; `null` when it is not on the branc
 `track [-C REPO] NAME [BRANCH]` makes pattern `NAME` follow `BRANCH` (default `main`) instead of release tags. It is
 an opt-in for a development repository, one that takes its providers' work as soon as it lands; a repository others
 depend on stays on release tags. It sets git's own key, `branch = BRANCH`, in the pattern's `.gitmodules` entry,
-moves the gitlink to the branch's newest signed commit (as `upgrade`), and stages both:
+moves the gitlink to the branch's [newest signed commit](#a-branchs-newest-signed-commit) (as `upgrade`), and
+stages both:
 
 ```
 tuteur: nk follows main: v1.2.0 (5d6e7f8) -> main@8f0a4b1
@@ -486,10 +518,11 @@ tuteur: next: commit (.gitmodules and the gitlink); tuteur untrack nk goes back 
 From then on `check` accepts a gitlink on the branch, `upgrade` moves it to the newest signed commit, `outdated`
 says how far behind it is, and `changelog` lists the commits up to the newest signed one. Writing
 `branch = main` into `.gitmodules` by hand does the same, without the move. It refuses, changing nothing, a branch
-with no signed commit among its newest 200 (`tuteur: nk: no SSH-signed commit among the newest 200 on main's
-first-parent line at URL; nothing changed: tuteur follows a branch only at signed commits`), a pattern with
-uncommitted edits, and one that follows that branch already. tuteur's own input and `pot` are flake inputs: a
-branch in their `flake.nix` url is Nix's to follow (`nix flake update tuteur`); tuteur neither moves nor refuses it.
+with no signed commit among its newest 200 (`tuteur: nk: no commit signed by a key in .forgejo/allowed_signers
+among the newest 200 on main at URL; nothing changed: tuteur follows a branch only at signed commits`; without a
+signers file, `no SSH-signed commit`), a pattern with uncommitted edits, and one that follows that branch already.
+tuteur's own input and `pot` are flake inputs: naming a branch in their `flake.nix` url is how they follow one, and
+`outdated`, `upgrade` and `changelog` then treat them as a pattern that follows it.
 
 `untrack [-C REPO] NAME[@TAG]` goes back: it removes `branch` from the pattern's `.gitmodules` entry and moves the
 gitlink to `TAG`, by default the newest release in the series of the newest release behind the gitlink, staged:
@@ -500,8 +533,8 @@ gitlink to `TAG`, by default the newest release in the series of the newest rele
 
 The same output as graft's before v2.13.0: per provider (and tuteur's own input and `pot`, from their lock), `### NAME vOLD -> vNEW`, the **Upgrading** sections first,
 then the rest, quoted. It reads the provider's `CHANGELOG.md` at the target tag from the URL in `.gitmodules`.
-For a GitHub `https` URL it adds a compare link. For a pattern that follows a branch, `### nk 3c1d2e9a0b1c -> main
-at 8f0a4b1c2d3e` and the commits up to the branch's newest signed one (`NAME@TAG` is refused).
+For a GitHub `https` URL it adds a compare link. For a pattern or input that follows a branch, `### nk 3c1d2e9a0b1c
+-> main at 8f0a4b1c2d3e` and the commits up to the branch's newest signed one (`NAME@TAG` is refused).
 It fails after it prints if a provider cannot be read.
 
 ### migrate

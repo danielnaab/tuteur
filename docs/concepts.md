@@ -41,10 +41,13 @@ shows how they map to git and Nix. For why tuteur works this way, see [Decisions
 - **Following a branch:** a development repository, one that takes its providers' work as soon as it lands, may
   have a pattern follow a branch instead: `branch = main` in its `.gitmodules` entry (`tuteur track NAME`). Its
   gitlink must then be a commit on that branch upstream, and `upgrade` moves it to the branch's newest signed
-  commit. It is an opt-in: a repository that others depend on, or that deploys, stays on release tags.
+  commit: the newest after it whose signature verifies against the repository's `.forgejo/allowed_signers`. It is an
+  opt-in: a repository that others depend on, or that deploys, stays on release tags.
 - **tuteur's own pin:** a consumer also pins tuteur, as an ordinary flake input, `inputs.tuteur` (or
   `inputs.graft`, graft's name, which tuteur reads through 0.x), in `flake.lock`. It moves the same way as the
-  patterns. So does a consumer's `inputs.pot`, when it has one at a version tag.
+  patterns. So does a consumer's `inputs.pot`, when it has one at a version tag. Either may follow a branch
+  instead, by naming it in its url (`github:danielnaab/tuteur/main`): it then moves as a pattern that follows a
+  branch, in `flake.lock` alone.
 - **One level:** a consumer adds every provider that it uses directly. A provider may add others, but Nix
   then fetches those too when it evaluates the consumer, so a provider must not add a repository that its
   consumers cannot read.
