@@ -3,16 +3,16 @@
     "knowledge-base-kit": {
       "flake": false,
       "locked": {
-        "lastModified": 1794498455,
-        "narHash": "sha256-qMUlgi+5vWSDQjWacNGS3K2brS1v7LsYzAirJGq/fvA=",
+        "lastModified": 1796789982,
+        "narHash": "sha256-Usm+LLvy/l/G3pRa0EGz2o6IxvT+rvchla/1hhl8YXU=",
         "owner": "danielnaab",
         "repo": "knowledge-base-kit",
-        "rev": "348eff0aa27fd519507ba168d440f2854ee54189",
+        "rev": "5fa99c7e9d30895cc6e184ccc37cfe9480132c5f",
         "type": "github"
       },
       "original": {
         "owner": "danielnaab",
-        "ref": "v2.1.0",
+        "ref": "v3.0.2",
         "repo": "knowledge-base-kit",
         "type": "github"
       }
