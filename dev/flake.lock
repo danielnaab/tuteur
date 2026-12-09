@@ -4,7 +4,7 @@
       "flake": false,
       "locked": {
         "lastModified": 1796789982,
-        "narHash": "sha256-Usm+LLvy/l/G3pRa0EGz2o6IxvT+rvchla/1hhl8YXU=",
+        "narHash": "sha256-snO8TltFXy8yIJyr9sClKhMwqxwFx4PRlDcQi/XEXPE=",
         "owner": "danielnaab",
         "repo": "knowledge-base-kit",
         "rev": "5fa99c7e9d30895cc6e184ccc37cfe9480132c5f",
