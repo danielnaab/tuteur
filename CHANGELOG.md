@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The weekly upgrade job failed whenever tuteur's own pin moved.** `upgrade` rewrites tuteur's tag in `flake.nix`,
+  then re-locks it (`nix flake update tuteur`). With `flake.nix` edited, Nix reads the working tree, and with
+  `inputs.self.submodules` every submodule in it too. In CI's checkout the patterns are empty folders (the workflow
+  fills them only for a flake in a subdirectory), so the re-lock failed inside Nix's fetcher: `fatal:
+  '…/.patterns/NAME' does not appear to be a git repository`, then `… while fetching the input
+  'git+file://…?submodules=1'`. Every repository whose tuteur had a patch release failed this way each Monday. A move
+  of `pot` failed the same way, and so did an input that follows a branch, moved after tuteur's. `upgrade` now fills
+  each submodule git hasn't (`git submodule update --init --recursive -- PATH`) before it re-locks an input of a flake
+  at the repository's top, and says so: `tuteur: filled .patterns/NAME: Nix reads every submodule from the working
+  tree once a tracked file changes` ([upgrade](docs/reference/commands.md#upgrade)). It does the same before it moves
+  a pattern where the repository uses `kits.just`: its evaluation after the move failed the same way when the move
+  also rewrote the patterns README, and `kits.just` was left as it was (`… has no pot-kits …; not written`). A move of
+  patterns alone otherwise still writes an empty pattern's gitlink without a clone.
+
+### Upgrading
+
+- **Move tuteur by hand once.** The weekly job runs the tuteur the repository pins, so a repository whose job
+  fails this way can't take this release through the job. On the default branch, fill the patterns and move tuteur:
+  `git submodule update --init --recursive && nix run .#tuteur upgrade tuteur` (`graft`, where the input still has
+  that name; name the tag, `tuteur@vX.Y.Z`, when it is a new 0.y), then commit what it changed and merge it as
+  usual. The workflow files are unchanged: there is
+  nothing to `tuteur sync`.
+
 ## v0.6.0 - 2026-12-08
 
 ### Added

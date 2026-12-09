@@ -203,6 +203,23 @@ path_dirt() {
   [ -z "$dirt" ] || die "$1: uncommitted edits in $2 ($dirt); nothing changed: commit them in the provider, or git -C $2 checkout -- ."
 }
 
+# fill_for_dirty_tree: before upgrade changes a file of a git flake at the repository's top, and then re-locks an
+# input or evaluates kits.just, fill each submodule git hasn't (an empty folder: CI's checkout, a fresh clone). Once a
+# tracked file changes (flake.nix, a gitlink), Nix reads the working tree, and with inputs.self.submodules every
+# submodule .gitmodules registers from it too: it fails on an empty one inside its fetcher (`… does not appear to be a
+# git repository`; Nix behaviours, "An empty pattern and a dirty tree"). A flake in a subdirectory is a path: flake,
+# which reads an empty folder as it is.
+fill_for_dirty_tree() {
+  local p
+  [ "$FLAKE" = . ] && [ -f .gitmodules ] || return 0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    git -c http.extraHeader= submodule update -q --init --recursive -- "$p" \
+      || die "can't fill $p (above), which Nix reads from the working tree once tuteur upgrade changes a file; no file changed: fill it (git submodule update --init --recursive -- $p), then run tuteur upgrade again"
+    echo "tuteur: filled $p: Nix reads every submodule from the working tree once a tracked file changes"
+  done < <(git submodule status 2>/dev/null | sed -n 's/^-[0-9a-f]* //p')
+}
+
 # input_ref NODE REV: a flake reference to the input NODE (a root input's lock node) at commit REV, for
 # --override-input: github:OWNER/REPO/REV, or git+URL?ref=BRANCH&rev=REV, with the input's other attributes (dir,
 # host, submodules, ...) as its flake.nix url gives them
@@ -363,6 +380,8 @@ cmd_upgrade() {
   if [ ${#inputs[@]} -gt 0 ]; then
     jq -Rsj . "$FLAKE_NIX" | cmp -s - "$FLAKE_NIX" || die "$FLAKE_NIX isn't valid UTF-8; nothing changed: change the refs by hand"
   fi
+  # the re-locks below, and kits.just's evaluation after the moves, read the working tree once it changes
+  if [ ${#inputs[@]} -gt 0 ] || { [ -n "${TUTEUR_IN_REPO:-}" ] && kits_just_wanted; }; then fill_for_dirty_tree; fi
   for spec in "${inputs[@]}"; do
     IFS=$'\t' read -r name dir pinned target <<<"$spec"
     if [ -n "${TO[$name]:-}" ]; then

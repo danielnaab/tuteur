@@ -466,13 +466,23 @@ interface), and is `null` when there is none. A pattern or input that follows a 
   version with that script (`tuteur: tuteur v0.0.9 has no lib/refresh.sh, so tuteur upgrade can't hand it this
   repository; move it by hand`), and in CI only from `tuteur ci` (`tuteur: not moving tuteur itself from a CI job
   that isn't tuteur ci (…)`).
+- Before it re-locks an input (tuteur's own, or `pot`) of a flake at the repository's top, or moves a pattern where
+  the repository uses `kits.just` (which it evaluates after), it fills each submodule git hasn't
+  (`git submodule update --init --recursive -- PATH`), as in CI's checkout or a fresh clone:
+  `tuteur: filled .patterns/pa: Nix reads every submodule from the working tree once a tracked file changes`. Once
+  `flake.nix` or a gitlink changes, Nix reads the working tree, and fails on an empty submodule there
+  ([An empty pattern and a dirty tree](nix-behaviours.md#what-a-build-sees-of-a-pattern)). One it can't fill stops
+  it, with no file changed: `tuteur: can't fill .patterns/pa (above), which Nix reads from the working tree once
+  tuteur upgrade changes a file; no file changed: fill it (git submodule update --init --recursive -- .patterns/pa),
+  then run tuteur upgrade again`. A flake in a subdirectory is a `path:` flake, which reads an empty folder as it
+  is: nothing is filled.
 - When tuteur's pin stays and a pattern moves, `upgrade` writes the marker README again (this version's
   text), never the workflows: a moved pattern may have gained or dropped its `USING.md`.
 - Then an input named `pot` at a version tag, by the same rule: its tag in `flake.nix`, then
   `nix flake update pot` through the same empty fetch cache (`tuteur: pot v0.1.0 -> v0.1.1`). Nothing of pot's
   runs.
 - A filled pattern is fetched at the tag from its `.gitmodules` URL, checked out detached, its own submodules
-  filled, and staged. An empty one (in CI) gets its gitlink set directly (`git update-index --cacheinfo`),
+  filled, and staged. An empty one (in CI, when nothing above filled it) gets its gitlink set directly (`git update-index --cacheinfo`),
   with no clone. Prints `tuteur: pa v1.1.0 -> v1.2.0`. It never changes `.gitmodules`, and never commits.
 - An untagged pattern (a fix recorded before its release) moves when named: `tuteur upgrade pa@v1.0.1`, or
   `tuteur upgrade pa` for the newest version in the series of its nearest release. With no names it is left
