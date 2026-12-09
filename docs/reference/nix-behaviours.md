@@ -48,7 +48,8 @@ More of the same rule:
 - **An empty pattern and a dirty tree.** A fresh clone builds while it is clean (Nix fetches the patterns). Modify
   any tracked file, and Nix reads the empty folder and fails inside its fetcher, before tuteur can say anything:
   `error: Failed to fetch git repository 'file:///…/patterns/NAME'` (or a similar `Failed to fetch` naming the
-  pattern's path). Fill the patterns: `git submodule update --init --recursive`. **tested**
+  pattern's path). Fill the patterns: `git submodule update --init --recursive`. `tuteur upgrade` fills them itself
+  before it re-locks an input, which edits `flake.nix` ([upgrade](commands.md#upgrade)). **tested**
 
 The reliable ways:
 

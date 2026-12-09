@@ -1211,6 +1211,25 @@ sec_tuteur() {
   expect "spelled as it was" grep -qF "ref=refs/tags/v9.1.0\";" flake.nix
   # shellcheck disable=SC2016 # jq's $r
   expect "re-locked" quiet jq -e --arg r "$(git_ -C "$gr" rev-parse v9.1.0)" '.nodes.tuteur.locked.rev == $r' flake.lock
+  # CI's checkout: a fresh clone, its patterns not filled (the workflow fills them only for a flake in a
+  # subdirectory), and tuteur's own pin moving. Re-locking reads the working tree, flake.nix edited, and a git flake
+  # with inputs.self.submodules then reads each pattern from it too: an empty folder failed inside Nix's fetcher
+  # (`… does not appear to be a git repository`), every week, in each repository whose tuteur had a patch release
+  local uc=$work/self-unfilled
+  consumer "$uc" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "git+file://%s?ref=v9.0.0";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$gr")"
+  cd "$uc" && commit init && quiet g add "$(url docs)" && quiet nix flake lock && commit docs
+  git_ init -q --bare "$uc.git" && git_ remote add origin "$uc.git" && git_ push -q origin main
+  git_ clone -q "$uc.git" "$uc-ci" && cd "$uc-ci" && git_ checkout -q -b patterns/upgrade
+  expect "(the clone's pattern is empty)" test ! -e .patterns/docs/policy.md
+  ran "ci upgrade: moves tuteur's own pin, the patterns not filled (CI's checkout)" \
+    ci_ XDG_CACHE_HOME="$work/xdg-unfilled" GITHUB_OUTPUT="$work/ci-unfilled" BRANCH=patterns/upgrade upgrade
+  expect "moved" has "tuteur: tuteur v9.0.0 -> v9.1.0"
+  expect "filled the patterns first, and says so" holds "tuteur: filled .patterns/docs: Nix reads every submodule from the working tree once a tracked file changes"
+  # shellcheck disable=SC2016 # jq's $r
+  expect "pushed, tuteur re-locked" quiet jq -e --arg r "$(git_ -C "$gr" rev-parse v9.1.0)" '.nodes.tuteur.locked.rev == $r' \
+    <(git_ -C "$uc.git" show patterns/upgrade:flake.lock)
+  expect "the pattern's gitlink as it was" test "$(git_ -C "$uc.git" ls-tree patterns/upgrade .patterns/docs | awk '{ print $3 }')" = "$(sha docs v1.0.0)"
+  refuse "and the checks passed" holds "::error::"
   cd "$work"
 }
 
@@ -1368,7 +1387,8 @@ EOF2
   refused "ci upgrade: refuses an untracked file" ci_ BRANCH=patterns/upgrade upgrade
   expect "says why" has "tuteur: ci upgrade commits every change in the working tree, and this one has the changes of its own above: commit, stash or remove them first"
   rm -f .env.local
-  # the workflow fills the patterns before ci upgrade (tuteur-upgrade.yaml), so the README can link their guides
+  # filled here, so the README can link their guides (the workflow fills them only for a flake in a subdirectory;
+  # sec_tuteur moves tuteur's own pin in a clone with none filled)
   git_ submodule update -q --init --recursive
   # tuteur/upgrade, the branch tuteur 0.2.x's job pushed (its commit, as that job wrote it): deleted once the new one is pushed
   git_ -c user.name=tuteur-upgrade -c user.email=tuteur-upgrade@noreply.invalid commit -q --allow-empty -m "tuteur: upgrade" -m "tuteur: pa v1.1.0 -> v1.1.0"
