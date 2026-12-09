@@ -14,7 +14,7 @@ unchanged (`tests/run.sh own` proves it).
 
 | Path | Contents |
 |---|---|
-| `flake.nix` | `lib.mkFlake`, the `tuteur` package (`packages.default`), tuteur's own app (`apps.tuteur`), the template, and the checks; and pot's old names (`lib.mkRoot`, `lib.pot`, `kits`, `apis`, `homeManagerModules.pot`), each an error that names pot's flake. It does not call `mkFlake` on itself and does not declare `inputs.self.submodules` ([below](#test)). |
+| `flake.nix` | `lib.mkFlake`, the `tuteur` package (`packages.default`: the command and the Rex module), tuteur's own app (`apps.tuteur`), the template, and the checks; and pot's old names (`lib.mkRoot`, `lib.pot`, `kits`, `apis`, `homeManagerModules.pot`), each an error that names pot's flake. It does not call `mkFlake` on itself and does not declare `inputs.self.submodules` ([below](#test)). |
 | `lib/mk-flake.nix` | `mkFlake`: discovery of patterns, `pattern.nix` (or `tuteur.nix`) calls, the merge of outputs, the evaluation errors, and the call to `inputs.pot.lib.pot.kitsFor` when the consumer has pot. It reads no kit field. |
 | `lib/tuteur.sh` | The command: dispatches to the scripts below. |
 | `lib/patterns.sh` | `add`, `sync`, `check`, `status`, `try`. |
@@ -25,6 +25,7 @@ unchanged (`tests/run.sh own` proves it).
 | `lib/ci.sh`, `lib/upstream.jq` | `ci`, and the provider text in the pull request. |
 | `lib/release.sh` | `release verify` and `release check`. |
 | `lib/workflows.sh` | tuteur's workflow files. |
+| `rex/tuteur.lua`, `rex/test_tuteur.lua` | tuteur's Rex module, which the package installs as `share/rex/tuteur.lua`, and its tests (`checks.rex-lua`) ([Use tuteur from Rex](guides/rex.md)). |
 | `template/` | What `nix flake init -t` writes. Its workflows are the copies that consumers must match. |
 | `contracts/` | tuteur's contracts: [status/1](../contracts/status-1.md), [release/1](../contracts/release-1.md) and [release-check/1](../contracts/release-check-1.md), their schemas and fixtures. |
 | `dev/flake.nix` | Development-only inputs (knowledge-base-kit, pot) and the docs check, kept out of tuteur's lock and so out of consumers' locks. |
@@ -57,7 +58,7 @@ a rewrite (as a script that runs the new binary, if need be). An old version ref
 
 ```
 git submodule update --init --recursive      # tuteur's own pattern, to read its conventions
-nix flake check                  # bash -n and shellcheck
+nix flake check                  # bash -n and shellcheck; the Rex module's tests (rex-lua)
 nix flake check ./dev            # the docs check
 nix run .#tuteur check           # the pattern is clean and at a release tag
 bash tests/run.sh                # the whole cycle against throwaway provider repositories
@@ -65,7 +66,7 @@ bash tests/run.sh mkflake kits   # some sections only
 KEEP=1 bash tests/run.sh         # the same, and keep the work directory to debug a failure
 ```
 
-`nix flake check` runs `shellcheck`. The `kits` section of `tests/run.sh` needs pot: it reads the `pot` input of
+`nix flake check` runs `shellcheck`, and `rex-lua`: the Rex module's tests with a plain Lua 5.1 (`cd rex && lua test_tuteur.lua` by hand). The `kits` section of `tests/run.sh` needs pot: it reads the `pot` input of
 `dev/flake.nix` (source only, `flake = false`), and its test consumers take it as `inputs.pot`. Move that input to
 pot's newest release with tuteur's; while both are developed together, point it at a local checkout
 (`path:/ABSOLUTE/PATH/TO/pot`) and run `nix flake update pot --flake ./dev`.

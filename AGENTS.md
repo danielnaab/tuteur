@@ -29,7 +29,7 @@ then [Concepts](docs/concepts.md).
 
 ## Verify
 
-1. `nix flake check`: bash -n and shellcheck. `flake.nix` must not declare `inputs.self.submodules`: tuteur is
+1. `nix flake check`: bash -n and shellcheck, and the Rex module's tests (`rex-lua`). `flake.nix` must not declare `inputs.self.submodules`: tuteur is
    other flakes' input. `nix flake check ./dev`: the docs check (knowledge-base-kit from `dev/flake.nix`'s input,
    not the pattern; tests/run.sh `own` runs it too). Run it from this checkout, never as `path:`.
 2. `nix run .#tuteur check`: the pattern is clean and at a release tag.

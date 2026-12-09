@@ -50,8 +50,17 @@
       # Run against any checkout without evaluating its flake:
       #   nix run github:danielnaab/tuteur -- outdated -C path/to/repo
       # tools: empty (tuteur's own pattern is docs conventions); `tuteur check` from the repo's app evaluates it
+      # The package is the command and tuteur's Rex module (docs/guides/rex.md), share/rex/tuteur.lua, for a Rex
+      # config to require. The module is its own file in the store, so a change to it leaves bin/tuteur as it was.
       packages = forAll (pkgs: {
-        default = cli pkgs { };
+        default = pkgs.symlinkJoin {
+          name = "tuteur";
+          paths = [
+            (cli pkgs { })
+            (pkgs.runCommand "tuteur-rex" { } "install -Dm644 ${./rex/tuteur.lua} $out/share/rex/tuteur.lua")
+          ];
+          meta = { mainProgram = "tuteur"; description = (cli pkgs { }).meta.description; };
+        };
         tools = pkgs.buildEnv { name = "tools"; paths = [ ]; };
       });
 
@@ -79,6 +88,17 @@
         shellcheck = pkgs.runCommand "tuteur-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
           for f in ${./tests}/*.sh ${tuteurLib}/*.sh; do bash -n "$f" || exit 1; done
           shellcheck -x ${./tests/run.sh} ${./tests/fixtures.sh} ${tuteurLib}/*.sh
+          touch $out
+        '';
+        # The Rex module (rex/tuteur.lua) with a plain Lua 5.1, as Rex 1.0 runs it: its pure parts, its actions
+        # against a stub rex, and its block script under /bin/sh against stub tuteur, nix and pot (rex/test_tuteur.lua
+        # says how); and shellcheck of that script.
+        rex-lua = pkgs.runCommand "tuteur-rex-lua" { nativeBuildInputs = [ pkgs.lua5_1 pkgs.git pkgs.shellcheck ]; } ''
+          export HOME=$TMPDIR
+          cd ${./rex}
+          lua test_tuteur.lua
+          lua -e 'io.write(require("tuteur").SH)' > "$TMPDIR/sh.sh"
+          shellcheck -s sh "$TMPDIR/sh.sh"
           touch $out
         '';
       });

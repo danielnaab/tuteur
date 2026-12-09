@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A Rex module, `share/rex/tuteur.lua`.** tuteur's package now installs [`rex/tuteur.lua`](rex/tuteur.lua) for a
+  [Rex](https://www.superlogical.com/rex) config to `require`. Its four palette actions, under **tuteur**, act on
+  the focused pane's repository and open a block on the session's host: **Patterns here** (`status` and `outdated`
+  in a floating pane), **Upgrade** (`changelog`, then `upgrade` on a `y` typed in the pane), **Migrate** (the
+  `migrate` brief, then `pot dispatch --detach claude -p BRIEF` on a `y` typed in the pane, when pot is on `PATH`; the
+  pane prints the run's id, `pot runs ID --follow` and `pot review ID`) and
+  **Release check…** (`release check VERSION`, then a shell for the tag steps). The block runs the repository's own
+  tuteur (`nix run TOP#tuteur --`, or `nix run 'path:TOP/DIR#tuteur' --` for a flake in a subdirectory) when its
+  flake wires one, else `tuteur` on `PATH`, and says which; **Release check** tries `tuteur` on `PATH` first. The module binds no keys ([Use tuteur from Rex](docs/guides/rex.md)).
+- **`checks.rex-lua`:** the module's tests with a plain Lua 5.1, and `shellcheck` of its block script.
+
+### Changed
+
+- `packages.<system>.default` is the `tuteur` command joined with the module (`bin/tuteur`, `share/rex/tuteur.lua`).
+  `bin/tuteur` is the same store path as before; `nix run github:danielnaab/tuteur` still runs it.
+
 ## v0.5.0 - 2026-12-08
 
 ### Changed
