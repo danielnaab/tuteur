@@ -79,11 +79,15 @@ The block's script tries these, in order, and prints which one it took and why i
      finds it;
    - the `flake.nix` beside that folder calls `mkFlake`;
    - `nix` is on `PATH`;
-   - the path has no character that a flake reference would need escaped (a space, `#`, `?`).
+   - the path holds only letters, digits and `. _ / + ~ -` (anything else might need escaping in a flake
+     reference).
 2. **`tuteur` on `PATH`**, with the Home Manager profiles first, run in the focused directory: tuteur reads the
    repository as data, so it works in any checkout, at the version installed.
 3. **Neither**: the block says that there is no tuteur to run, names the host and the repository, and waits for
    Enter.
+
+**Release check** takes `tuteur` on `PATH` first, then the repository's own: `release check` reads only git, and
+came in tuteur v0.4.2, so a provider whose own flake pins an older tuteur would not have it.
 
 For example, in a repository at `~/src/notes` whose flake is `nix/workspace`, it runs
 `nix run 'path:/home/you/src/notes/nix/workspace#tuteur' --`. In a repository without patterns, it runs `tuteur`
@@ -95,7 +99,7 @@ Each action opens a block, and nothing runs in the background. Every step that c
 answer that you type in that block, never a Rex button or prompt:
 
 - **Upgrade** runs `tuteur upgrade` only on `y`. Any other answer, or Enter, upgrades nothing. `tuteur upgrade`
-  moves pins in the working tree and commits nothing; commit in the shell the pane becomes.
+  moves and stages the pins, and commits nothing; commit in the shell the pane becomes.
 - **Migrate** dispatches only on `y`. The brief is written to a temporary file (`$TMPDIR/tuteur-migrate.XXXXXX`, or
   `/tmp`), whose path the block prints, and passed to pot as one argument: `pot dispatch claude -p "$(cat FILE)"`,
   run from the repository's top. pot starts the clone at the last commit, so commit the upgrade first. A brief
@@ -126,6 +130,7 @@ Rex for Mac as from the server's own config.
 
 The block's command is a `/bin/sh` script (`tuteur.SH`) that puts `/etc/profiles/per-user/$USER/bin` and
 `~/.nix-profile/bin` before the block's `PATH`, so tuteur, nix and pot are found where Home Manager installs them.
+The shell a block becomes is `$SHELL`, or `/bin/sh` when `$SHELL` is not on that host.
 
 ## The module's API
 
@@ -146,7 +151,10 @@ and `pot`, then `shellcheck` of `SH`.
 ## If something goes wrong
 
 - **`tuteur: this Rex server has no prompts (rex.ui)`** from **Release check…**. The server predates prompts. Update
-  it, or run the action with `version=X.Y.Z`.
+  it, or run the action with `version=X.Y.Z`. **`the prompt could not open (unsupported)`** is the same from a
+  `rex do` script, where Rex has no prompts.
+- **`git is not on PATH`** in the block. The block's `PATH` is the session server's plus the Home Manager
+  profiles; install git in one of them.
 - **`not the repository's own: …`** in the block. The script fell back to `tuteur` on `PATH`, whose version may
   differ from the repository's pin. The reason names what was missing.
 - **`nix run` fails before tuteur runs.** For example, a gitlink at a commit that its provider's remote lacks

@@ -65,7 +65,10 @@ fail() { say "$*"; pause; exit 1; }
 # The block becomes a shell in the repository, for what comes next (commit, tag, pot review).
 stay() {
   printf '\ntuteur (rex): this pane is now a shell in %s on %s; exit closes it.\n' "$PWD" "$host"
-  exec "${SHELL:-/bin/sh}" -i
+  # A SHELL missing on this host must not close the pane (and its output) at once: a failed exec ends sh.
+  s=${SHELL:-/bin/sh}
+  command -v "$s" >/dev/null 2>&1 || s=/bin/sh
+  exec "$s" -i
 }
 yes_typed() {
   read -r ans || ans=
@@ -77,6 +80,7 @@ if [ -z "$dir" ]; then
   dir=$HOME
 fi
 cd "$dir" 2>/dev/null || fail "cannot enter $dir on $host"
+command -v git >/dev/null 2>&1 || fail "git is not on PATH on $host (/etc/profiles/per-user/$u/bin, ~/.nix-profile/bin)"
 top=$(git rev-parse --show-toplevel 2>/dev/null) ||
   fail "$PWD on $host is not in a git repository: focus a pane in one and try again"
 
@@ -108,7 +112,12 @@ else
   why="nix is not on PATH"
 fi
 
-if [ -n "$ref" ]; then
+# release check reads only git, and came in tuteur v0.4.2: a provider's own pin may be older, so tuteur on PATH
+# goes first for it.
+if [ "$mode" = release-check ] && command -v tuteur >/dev/null 2>&1; then
+  how="tuteur on PATH ($(command -v tuteur)), first for release check"
+  t() { tuteur "$@"; }
+elif [ -n "$ref" ]; then
   how="the repository's own tuteur: nix run '$ref' --"
   t() { nix run "$ref" -- "$@"; }
 elif command -v tuteur >/dev/null 2>&1; then
@@ -132,7 +141,7 @@ patterns)
 upgrade)
   say "what tuteur upgrade would take (tuteur changelog):"
   t changelog
-  printf '\nRun tuteur upgrade in %s? It moves the pins in the working tree and commits nothing. [y/N] ' "$top"
+  printf '\nRun tuteur upgrade in %s? It moves and stages the pins, and commits nothing. [y/N] ' "$top"
   if yes_typed; then
     if t upgrade; then
       echo
@@ -359,7 +368,7 @@ function M.setup(_opts)
         typed, why = rex.ui.input { title = "tuteur release check: version", placeholder = "1.2.3 or v1.2.3" }
         if typed == nil then
           if why ~= nil and why ~= "cancelled" and why ~= "timeout" then
-            error("tuteur: the prompt could not open (" .. tostring(why) .. ")", 0)
+            error("tuteur: the prompt could not open (" .. tostring(why) .. "); pass version=X.Y.Z to the action", 0)
           end
           return nil
         end

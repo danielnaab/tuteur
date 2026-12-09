@@ -10,8 +10,8 @@
   in a floating pane), **Upgrade** (`changelog`, then `upgrade` on a `y` typed in the pane), **Migrate** (the
   `migrate` brief, then `pot dispatch claude -p BRIEF` on a `y` typed in the pane, when pot is on `PATH`) and
   **Release check…** (`release check VERSION`, then a shell for the tag steps). The block runs the repository's own
-  tuteur (`nix run .#tuteur`, or `nix run 'path:DIR#tuteur'`) when its flake wires one, else `tuteur` on `PATH`,
-  and says which. The module binds no keys ([Use tuteur from Rex](docs/guides/rex.md)).
+  tuteur (`nix run TOP#tuteur --`, or `nix run 'path:TOP/DIR#tuteur' --` for a flake in a subdirectory) when its
+  flake wires one, else `tuteur` on `PATH`, and says which; **Release check** tries `tuteur` on `PATH` first. The module binds no keys ([Use tuteur from Rex](docs/guides/rex.md)).
 - **`checks.rex-lua`:** the module's tests with a plain Lua 5.1, and `shellcheck` of its block script.
 
 ### Changed

@@ -59,7 +59,7 @@
             (cli pkgs { })
             (pkgs.runCommand "tuteur-rex" { } "install -Dm644 ${./rex/tuteur.lua} $out/share/rex/tuteur.lua")
           ];
-          meta.mainProgram = "tuteur";
+          meta = { mainProgram = "tuteur"; description = (cli pkgs { }).meta.description; };
         };
         tools = pkgs.buildEnv { name = "tools"; paths = [ ]; };
       });
