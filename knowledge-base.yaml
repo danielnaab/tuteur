@@ -41,6 +41,6 @@ rules:
       include: [docs/reference/**, contracts/**]
   writes:
     allow: ["docs/**", "lib/**", "tests/**", "template/**", "dev/**", "contracts/**"]
-    # patterns/** is ask-first, so it is in neither list (knowledge-base-kit v2.1.0 has allow and deny only): a
+    # patterns/** is ask-first, so it is in neither list (knowledge-base-kit v3.0.2 has allow and deny only): a
     # pattern is another repository, and an edit there is a change to that provider, made on a branch in the
     # pattern and upstreamed (docs/guides/fix-a-provider.md). Ask before editing it.

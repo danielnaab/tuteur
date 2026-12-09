@@ -110,10 +110,10 @@ run several copies in parallel.
 ## Documentation
 
 The docs follow knowledge-base-kit's conventions, added in `.patterns/knowledge-base-kit/`: its
-[style policy](https://github.com/danielnaab/knowledge-base-kit/blob/v2.1.0/docs/policies/style.md)
+[style policy](https://github.com/danielnaab/knowledge-base-kit/blob/v3.0.2/docs/policies/style.md)
 (plain language, ASD-STE100 procedures, one term per concept, Diátaxis document types), and its
-[linking](https://github.com/danielnaab/knowledge-base-kit/blob/v2.1.0/docs/policies/linking.md) and
-[lifecycle](https://github.com/danielnaab/knowledge-base-kit/blob/v2.1.0/docs/policies/lifecycle.md)
+[linking](https://github.com/danielnaab/knowledge-base-kit/blob/v3.0.2/docs/policies/linking.md) and
+[lifecycle](https://github.com/danielnaab/knowledge-base-kit/blob/v3.0.2/docs/policies/lifecycle.md)
 policies. `nix flake check ./dev` runs the kit's checker on them, with the scopes in `knowledge-base.yaml`, which
 cover `contracts/` too.
 
