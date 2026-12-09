@@ -12,7 +12,7 @@ repository of the focused pane and opens a block on the session's host:
 |---|---|---|
 | `tuteur_patterns` | tuteur: Patterns here | `tuteur status`, then `tuteur outdated`, in a floating pane. Enter closes it |
 | `tuteur_upgrade` | tuteur: Upgrade | In a split: `tuteur changelog` (what an upgrade would take), then asks `Run tuteur upgrade in TOP? … [y/N]`. On `y`, `tuteur upgrade` and `git status --short`. Then the pane is a shell in the repository |
-| `tuteur_migrate` | tuteur: Migrate | In a split: `tuteur migrate`, the brief for an upgraded branch, shown in full. Then asks `Hand this brief to an agent in a throwaway clone (pot dispatch claude -p …)? [y/N]`. On `y`, `pot dispatch claude -p BRIEF`. Then a shell |
+| `tuteur_migrate` | tuteur: Migrate | In a split: `tuteur migrate`, the brief for an upgraded branch, shown in full. Then asks `Hand this brief to an agent in a throwaway clone (pot dispatch --detach claude -p …)? [y/N]`. On `y`, `pot dispatch --detach claude -p BRIEF`, which returns at once with the run's id; the pane says how to follow and review it. Then a shell |
 | `tuteur_release_check` | tuteur: Release check… | Asks for the version in Rex's palette, then runs `tuteur release check VERSION` in a split. Then a shell, where you type the tag steps it printed |
 
 ## Before you begin
@@ -101,8 +101,11 @@ answer that you type in that block, never a Rex button or prompt:
 - **Upgrade** runs `tuteur upgrade` only on `y`. Any other answer, or Enter, upgrades nothing. `tuteur upgrade`
   moves and stages the pins, and commits nothing; commit in the shell the pane becomes.
 - **Migrate** dispatches only on `y`. The brief is written to a temporary file (`$TMPDIR/tuteur-migrate.XXXXXX`, or
-  `/tmp`), whose path the block prints, and passed to pot as one argument: `pot dispatch claude -p "$(cat FILE)"`,
-  run from the repository's top. pot starts the clone at the last commit, so commit the upgrade first. A brief
+  `/tmp`), whose path the block prints, and passed to pot as one argument: `pot dispatch --detach claude -p "$(cat FILE)"`,
+  run from the repository's top. `--detach` (a dispatch flag, before the command) makes pot return at once: it
+  prints the run's id, and the pane says how to follow it (`pot runs ID --follow`) and, when it ends, review it
+  (`pot review ID`, then `--fetch` or `--discard`, typed by you). pot starts the clone at the last commit, so commit
+  the upgrade first. A brief
   over 100,000 bytes is not dispatched, because Linux limits one argument to 128 KiB; the block says so and keeps
   the file.
 - **Release check** only checks. When the commit is ready, `tuteur release check` prints the steps that tag and
@@ -172,5 +175,5 @@ and `pot`, then `shellcheck` of `SH`.
   `rex.block.call`, Where Lua Runs), and `rex api describe session.new_split` and the terminal's `process` method on
   Rex 1.0.1, platform-vm, 2026-12-08
 - pot's [Work in a clone](https://github.com/danielnaab/pot/blob/main/docs/guides/dispatch.md) guide:
-  `pot dispatch CMD`, `-p`, the clone at the last commit
+  `pot dispatch [--detach] CMD`, `-p`, the run's id on stdout, the clone at the last commit
 - [lib/common.sh](../../lib/common.sh): how tuteur finds the patterns folder and its flake

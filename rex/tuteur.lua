@@ -14,7 +14,7 @@
 --                                                  and stays a shell in the repository.
 --   tuteur_migrate        "tuteur: Migrate"        a split: `tuteur migrate` (the brief for an upgraded branch),
 --                                                  shown, then asks there whether to hand it to
---                                                  `pot dispatch claude -p BRIEF`; stays a shell.
+--                                                  `pot dispatch --detach claude -p BRIEF`; stays a shell.
 --   tuteur_release_check  "tuteur: Release check…" asks for VERSION (rex.ui.input, or the action's `version`
 --                                                  argument), then a split running `tuteur release check VERSION`;
 --                                                  stays a shell, where the printed tag steps are typed.
@@ -161,7 +161,7 @@ migrate)
   fi
   echo
   cat "$brief"
-  printf '\nHand this brief to an agent in a throwaway clone (pot dispatch claude -p …)? [y/N] '
+  printf '\nHand this brief to an agent in a throwaway clone (pot dispatch --detach claude -p …)? [y/N] '
   if yes_typed; then
     if ! command -v pot >/dev/null 2>&1; then
       say "pot is not on PATH on $host, so nothing was dispatched; the brief stays in $brief"
@@ -169,9 +169,13 @@ migrate)
       say "the brief is over 100000 bytes, too long for one argument: nothing dispatched; it stays in $brief"
     else
       cd "$top" || fail "cannot enter $top"
-      say "pot dispatch claude -p BRIEF (in $top; the clone starts at the last commit)"
-      pot dispatch claude -p "$(cat "$brief")"
-      say "pot dispatch exited $?"
+      say "pot dispatch --detach claude -p BRIEF (in $top; the clone starts at the last commit)"
+      # --detach: pot prints the run's id on stdout, how to follow it on stderr, and returns.
+      if id=$(pot dispatch --detach claude -p "$(cat "$brief")"); then
+        say "dispatched as run $id: follow it with pot runs $id --follow; when it ends, pot review $id"
+      else
+        say "pot dispatch failed (above); the brief stays in $brief"
+      fi
     fi
   else
     say "not dispatched; the brief stays in $brief"
@@ -346,7 +350,7 @@ function M.setup(_opts)
   rex.action {
     name = M.MODES.migrate.action,
     title = M.MODES.migrate.title,
-    description = "tuteur migrate's brief for this upgraded branch, then pot dispatch claude -p on a y typed in the pane",
+    description = "tuteur migrate's brief for this upgraded branch, then pot dispatch --detach claude -p on a y typed in the pane",
     category = "tuteur",
     keywords = "tuteur migrate brief upgrade breaking pot dispatch agent",
     run = function(ctx) return M.open(ctx, "migrate") end,
