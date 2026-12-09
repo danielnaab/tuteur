@@ -43,7 +43,7 @@ in a consumer.
    git add CHANGELOG.md bin/note-lint
    git commit -m "v1.2.0"
    git push origin main
-   nix run github:danielnaab/tuteur/v0.6.0 -- release check -C . 1.2.0
+   nix run github:danielnaab/tuteur/v0.6.1 -- release check -C . 1.2.0
    ```
 
    `release check` prints `ready` and the commands to tag and push, or the rule that fails: the tag is taken, the

@@ -58,7 +58,7 @@ under `… while evaluating .patterns/NAME/pattern.nix (tuteur calls it for the 
 
 One failure Nix cannot contain: a `pattern.nix` that does not **parse** breaks every output of the flake,
 `apps.<system>.tuteur` too. Run tuteur from outside to see it and move the pattern back:
-`nix run github:danielnaab/tuteur/v0.6.0 -- check -C .` names it
+`nix run github:danielnaab/tuteur/v0.6.1 -- check -C .` names it
 ([`tuteur check` fails](../guides/check-fails.md)).
 
 ### Evaluation errors
@@ -113,14 +113,14 @@ Run it as `nix run .#tuteur COMMAND` (graft's app name, `nix run .#graft`, is go
 the repository's top.
 
 Every command except `sync` also runs from tuteur's own flake, against any checkout:
-`nix run github:danielnaab/tuteur/v0.6.0 -- COMMAND -C REPO`. tuteur then reads the repository as data, and
+`nix run github:danielnaab/tuteur/v0.6.1 -- COMMAND -C REPO`. tuteur then reads the repository as data, and
 never evaluates its flake outputs.
 
 `nix run .#tuteur` evaluates the repository's flake first, and for a git flake with
 `inputs.self.submodules = true` Nix fetches **every** submodule of the repository (not only the patterns) at
 its gitlink, from its URL, while the tree is clean. A gitlink at a commit the provider's remote lacks (an
 unpushed fix) then stops `nix run .#tuteur` before tuteur runs (`Cannot find Git revision …`). Use
-`nix run github:danielnaab/tuteur/v0.6.0 -- COMMAND -C .` in that state.
+`nix run github:danielnaab/tuteur/v0.6.1 -- COMMAND -C .` in that state.
 
 In zsh with `extendedglob` set, `#` is a glob character, so a flake reference that holds one fails with
 `zsh: no matches found`. Quote it: `'.#tuteur'`, `'path:DIR#tuteur'`. The docs quote every `path:` form, and
@@ -233,7 +233,7 @@ The marker README's commands name this flake's run command: `nix run .#tuteur` f
 | Every pattern is clean: no modified or staged tracked file (untracked files do not count) | `tuteur: uncommitted edits in .patterns/pa: docs/status.md (Nix builds ignore them while the rest of the tree is clean)`; the end is `(tuteur try is on: Nix builds use them)` while try is on, and `(a path: flake's builds use them)` for a flake in a subdirectory |
 | Every pattern is checked out at its gitlink | `tuteur: .patterns/pa is checked out at e3f04b8 but the repository records 9147b3c: git add .patterns/pa to record it, or git submodule update --recursive -- .patterns/pa to go back` |
 | Every pattern's own submodules are filled | `tuteur: .patterns/nest's own submodules are empty (.patterns/docs): git -C .patterns/nest submodule update --init --recursive (or tuteur sync); Nix fails on them while the repo's tree has a modified file` |
-| Every `pattern.nix` (or `tuteur.nix`) parses | `tuteur: .patterns/x/pattern.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/x), or from outside: nix run github:danielnaab/tuteur/v0.6.0 -- upgrade -C . x@TAG` |
+| Every `pattern.nix` (or `tuteur.nix`) parses | `tuteur: .patterns/x/pattern.nix doesn't evaluate (above): every output of this flake fails until it does, tuteur's own app too; move the pattern back (git submodule update --recursive -- .patterns/x), or from outside: nix run github:danielnaab/tuteur/v0.6.1 -- upgrade -C . x@TAG` |
 | No filled pattern has only graft's `graft.nix` (not `--committed`) | `tuteur: .patterns/ol/graft.nix is graft v2's provider file, which tuteur 0.3.0 no longer reads (it reads pattern.nix, then tuteur.nix): take a release of ol that ships pattern.nix (ask its maintainers), or stay on tuteur 0.2.x until there is one` |
 | Every gitlink is a version tag's commit | `tuteur: .patterns/pa at ec99ed1 is not a release tag of URL (nearest: v1.0.0-1-gec99ed1): release it, then tuteur upgrade pa@TAG (or tuteur upgrade pa, the newest release of its major); a development repository may follow a branch instead (tuteur track pa)` (`nearest` only for a filled pattern) |
 | … except a pattern that follows a branch (`branch = BRANCH` in its `.gitmodules` entry): its gitlink is a commit on that branch upstream (reachable from its tip) | `tuteur: .patterns/nk at 3c1d2e9 is not on main of URL, the branch it follows: tuteur upgrade nk moves it to the branch's newest signed commit (or tuteur untrack nk, back to a release tag)`; when neither the upstream nor the clone's `origin/BRANCH` can be read, `tuteur: .patterns/nk follows main, which can't be read at URL, nor in the pattern's clone: can't tell whether 3c1d2e9 is on it`; a branch tuteur can't follow (`.`, or not a branch name), `tuteur: .patterns/nk: .gitmodules gives branch = ., which tuteur can't follow: name a branch (tuteur track nk BRANCH), or go back to release tags (tuteur untrack nk)` |
@@ -383,7 +383,7 @@ While the marker exists, `check` (and `check --committed`, so `ci check`) fails 
 and `sync` adds a note. `git stash` in the repository fails while `.tuteur-try` is marked
 (`error: Entry '.tuteur-try' not uptodate. Cannot merge.`), and so do `git pull --autostash` and
 `git rebase --autostash`: run `tuteur try --stop` first. `try` reads no flake output, so
-`nix run github:danielnaab/tuteur/v0.6.0 -- try -C .` works while the repository's flake cannot evaluate, or
+`nix run github:danielnaab/tuteur/v0.6.1 -- try -C .` works while the repository's flake cannot evaluate, or
 Nix cannot fetch a pattern's gitlink (an unpushed commit).
 
 ### outdated
