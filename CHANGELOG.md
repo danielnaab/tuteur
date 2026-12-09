@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The template and the commands' own messages named tuteur v0.4.0.** `nix flake init -t` wrote
+  `inputs.tuteur.url = "github:danielnaab/tuteur/v0.4.0"`, and the flake's welcome text and `tuteur check`'s message
+  for a `pattern.nix` that doesn't evaluate named v0.4.0 too, though the docs named the current release. The releases
+  since v0.4.1 changed the docs' pins but not these. They name v0.6.1 now (`template/flake.nix`, `flake.nix`,
+  `lib/patterns.sh`, and its test).
+
 ## v0.6.1 - 2026-12-09
 
 ### Fixed
