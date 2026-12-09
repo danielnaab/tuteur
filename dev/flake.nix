@@ -7,7 +7,7 @@
   # knowledge-base-kit is read from this input, at the pattern's gitlink (tests/run.sh `own` checks they
   # match). To check against an unreleased edit in the pattern:
   #   nix flake check ./dev --override-input knowledge-base-kit path:$PWD/.patterns/knowledge-base-kit
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/ac62194c3917d5f474c1a844b6fd6da2db95077d";   # tuteur's nixos-25.05
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/3c1b4aef12b6d7161428c0a4caf721a9ebc69277";   # tuteur's nixos-26.05
   inputs.knowledge-base-kit = { url = "github:danielnaab/knowledge-base-kit/v2.1.0"; flake = false; };
   # pot, for tests/run.sh `kits` (mkFlake's half of the seam: a test consumer takes it as inputs.pot). Source
   # only here: the test consumer evaluates its flake, this one never does. At a release, pot's tag:

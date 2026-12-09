@@ -22,8 +22,20 @@
   byte for byte, `original.ref` still the branch, its own inputs as the commit's own `flake.lock` locks them, which
   tuteur checks as pot does); `changelog` lists the commits. `NAME@TAG` is refused, as for a pattern. tuteur's own
   input runs the new commit's `lib/refresh.sh`, as for a tag. Inputs at a tag, or naming no ref, are unchanged.
+- **tuteur's nixpkgs is nixos-26.05.** `inputs.nixpkgs` moves from `nixos-25.05`, past its end of life, to
+  `nixos-26.05` (`flake.lock`), and `dev/flake.nix`'s nixpkgs to the same commit. That nixpkgs builds the `tuteur`
+  command, and it is the `pkgs` every `pattern.nix` gets in a consumer with no `inputs.nixpkgs` of its own
+  ([pattern.nix](docs/reference/files.md#patternnix)).
 
 ### Upgrading
+
+- **Consumers' tool closures change.** A consumer that brings no nixpkgs of its own builds its patterns' tools
+  (`packages.<system>.tools`, the kits' commands) from tuteur's `pkgs`, so taking this release rebuilds them from
+  nixos-26.05: new store paths, and the package versions 26.05 ships. So does a flake that sets
+  `nixpkgs.follows` to tuteur's nixpkgs (notebook-kit's `nixpkgs.follows = "graft/nixpkgs"`). A consumer with its
+  own `inputs.nixpkgs` keeps its tools as they were; only the `tuteur` command changes. A pattern whose tool needs
+  the old version pins it in its own `pattern.nix`
+  ([Pin your own inputs](docs/guides/write-tuteur-nix.md#pin-your-own-inputs)).
 
 - A repository whose tuteur or `pot` url names a branch now has them moved by `tuteur upgrade` and the weekly
   upgrade, to the branch's newest signed commit. Under pot's edge moves, keep `.forgejo/allowed_signers` to the keys

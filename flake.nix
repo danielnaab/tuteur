@@ -6,7 +6,7 @@
   # ("input attribute 'submodules' not supported by scheme 'github'"). # tuteur: no self.submodules
   # So tuteur can't mkFlake itself: its pattern (knowledge-base-kit) is absent from its source. The docs check is in dev/flake.nix
   # (nix flake check ./dev), with its knowledge-base-kit input, so tuteur's consumers never lock it.
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
   outputs = { self, nixpkgs, ... }@inputs:
     let
