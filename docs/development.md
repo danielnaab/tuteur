@@ -33,7 +33,8 @@ unchanged (`tests/run.sh own` proves it).
 | `tests/fixtures.sh` | The repositories that a guide is read against. |
 | `docs/`, `README.md`, `AGENTS.md` | Documentation, checked against knowledge-base-kit's conventions. |
 | `.patterns/` | tuteur's own pattern, knowledge-base-kit, a submodule, for reading. The docs check reads the same commit from `dev/flake.nix`'s `knowledge-base-kit` input. |
-| `.forgejo/workflows/` | tuteur's own CI: the template's workflows, kept current by `nix run .#tuteur sync`. |
+| `.github/workflows/ci.yml` | tuteur's own CI, on GitHub: the checks [AGENTS.md](../AGENTS.md#verify) names, `nix run .#tuteur -- ci check` among them. tuteur's Forgejo workflows don't run here: there is no Forgejo copy of this repository. Its pattern moves by hand, with `dev/flake.nix`'s input (AGENTS.md, rule 1). |
+| `.forgejo/allowed_signers` | tuteur's own signers: the keys `release verify` checks tuteur's release tags against. |
 
 ### The version-crossing interface
 
