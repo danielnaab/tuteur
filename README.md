@@ -112,7 +112,7 @@ Compared with the other ways:
 Nix 2.27 or later, with flakes. In a git repository:
 
 ```
-nix flake init -t github:danielnaab/tuteur/v0.4.2
+nix flake init -t github:danielnaab/tuteur/v0.5.0
 ```
 
 It writes tuteur's CI workflows and this `flake.nix`:
@@ -120,7 +120,7 @@ It writes tuteur's CI workflows and this `flake.nix`:
 ```nix
 {
   inputs.self.submodules = true;
-  inputs.tuteur.url = "github:danielnaab/tuteur/v0.4.2";
+  inputs.tuteur.url = "github:danielnaab/tuteur/v0.5.0";
   # Where agents or kit commands run under pot, take pot too (mkFlake then builds pot-kits):
   #   inputs.pot.url = "github:danielnaab/pot/v0.3.0";
   outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };
