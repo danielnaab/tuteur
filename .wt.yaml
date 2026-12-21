@@ -1,0 +1,9 @@
+# `wt check` runs this (sh -c, in the worktree): the local equivalent of CI
+# (.github/workflows/ci.yml; CI runs `tuteur ci check`, its CI form). tests/run.sh takes minutes:
+# don't run two at once.
+check: |
+  set -e
+  nix flake check
+  nix flake check ./dev
+  nix run .#tuteur -- check
+  bash tests/run.sh
