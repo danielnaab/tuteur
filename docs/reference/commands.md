@@ -209,7 +209,8 @@ and refreshes tuteur's
 workflows (`tuteur: refreshed .forgejo/workflows/FILE`; a workflow of graft's, `graft-NAME.yaml`, is not tuteur's
 since 0.3.0: `check` names it).
 Without `inputs.pot` it writes no `kits.just`: `tuteur: .patterns/kits.just: this flake has no pot-kits (no
-inputs.pot); not written`. With no patterns:
+inputs.pot); not written`, and leaves an `exports.facts.json` that is there: `tuteur: .patterns/exports.facts.json:
+this flake has no pot-kits (no inputs.pot); left as it is: add inputs.pot, or remove the file`. With no patterns:
 `tuteur: no patterns here yet: tuteur add URL`. While [try](#try) is on it runs as usual, and ends with
 `tuteur: note: tuteur try is on: tuteur try --stop turns it off before you commit`.
 

@@ -89,6 +89,9 @@ nix run .#tuteur check
   is harmless.
 - **`tuteur: .patterns/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove
   the file`.** The same, for a consumer that has a `kits.just`.
+- **`tuteur: .patterns/exports.facts.json is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or
+  remove the file`.** The same, for an `exports.facts.json`; sync leaves the file and says so (`… left as it is: add
+  inputs.pot, or remove the file`).
 - **`tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`.** The file differs from the bundle's
   `exportsFacts`, or is missing: run `tuteur sync` and commit the file. (After `tuteur upgrade` moved tuteur
   itself from a version before this one, the older tuteur did not write it.)

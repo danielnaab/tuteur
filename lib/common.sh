@@ -198,7 +198,7 @@ exports_facts_eval() {
     null) return 2 ;;
     '""') return 3 ;;
   esac
-  jq -je 'if type == "string" then . else error("pot-kits.exportsFacts is \(type), not a string") end' <<<"$json" >"$1"
+  jq -je 'if type == "string" then . else error("pot-kits.exportsFacts is \(type), not a string") end' <<<"$json" >"$1" || return 1
 }
 
 # exports_facts_write: kits_just_write's second step: PATTERNS/exports.facts.json, a copy of pot-kits' exportsFacts,
