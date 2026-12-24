@@ -169,11 +169,12 @@ kits_just_write() {
   if [ ! -f "$PATTERNS/kits.just" ] || [ "$(cat "$PATTERNS/kits.just")" != "$want" ]; then
     if [ -n "${POT:-}" ]; then
       echo "tuteur: $PATTERNS/kits.just is stale: run tuteur sync on the host (the patterns folder is read-only in a run)" >&2
-    else
-      write_file "$PATTERNS/kits.just" "$want" || return 1
-      git add -- "$PATTERNS/kits.just" 2>/dev/null || true
-      echo "tuteur: wrote $PATTERNS/kits.just"
+      exports_facts_write
+      return
     fi
+    write_file "$PATTERNS/kits.just" "$want" || return 1
+    git add -- "$PATTERNS/kits.just" 2>/dev/null || true
+    echo "tuteur: wrote $PATTERNS/kits.just"
   fi
   kits_just_clashes "$want" >&2 || true
   exports_facts_write

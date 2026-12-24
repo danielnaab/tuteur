@@ -466,10 +466,10 @@ interface), and is `null` when there is none. A pattern or input that follows a 
   version's `lib/refresh.sh`, which writes the marker README and refreshes tuteur's workflows
   ([the version-crossing interface](../development.md#the-version-crossing-interface)); then the running tuteur
   writes `kits.just` (where the repository uses it), with `exports.facts.json` from this version on. A move from a
-  tuteur before it writes no `exports.facts.json`: run `tuteur sync` after it, or check fails on the missing file. It moves tuteur only to a
-  version with that script (`tuteur: tuteur v0.0.9 has no lib/refresh.sh, so tuteur upgrade can't hand it this
-  repository; move it by hand`), and in CI only from `tuteur ci` (`tuteur: not moving tuteur itself from a CI job
-  that isn't tuteur ci (…)`).
+  tuteur before it writes no `exports.facts.json`: run `tuteur sync` after it, or check fails on the missing file.
+  It moves tuteur only to a version with that script (`tuteur: tuteur v0.0.9 has no lib/refresh.sh, so tuteur
+  upgrade can't hand it this repository; move it by hand`), and in CI only from `tuteur ci` (`tuteur: not moving
+  tuteur itself from a CI job that isn't tuteur ci (…)`).
 - Before it re-locks an input (tuteur's own, or `pot`) of a flake at the repository's top, or moves a pattern where
   the repository uses `kits.just` (which it evaluates after), it fills each submodule git hasn't
   (`git submodule update --init --recursive -- PATH`), as in CI's checkout or a fresh clone:

@@ -98,10 +98,11 @@ checkout's working tree as a `path:` input, and a tarball of it as a `tarball+fi
 
 `tests/run.sh` builds local bare provider repositories with tags and `file://` submodule URLs, and covers
 mkFlake (discovery, isolation, siblings, collisions, the evaluation errors), the Nix fetch rules that tuteur
-depends on, the seam between mkFlake and pot's `kitsFor` (`kits`), `exports.facts.json` from a fake pot whose bundle gives `exportsFacts` (`facts`), `add`, `sync`, `check` (one fixture per rule),
-`outdated`, `status`, `changelog`, `upgrade` (with a `0.y` series), tuteur's own pin (`tuteur`), `migrate`, `ci`
-against a local origin and a stub API, the workflows, `release verify` against a provider with signed tags and
-a mirror (`release`), what 0.3.0 does with graft's names that 0.2.x read
+depends on, the seam between mkFlake and pot's `kitsFor` (`kits`), `exports.facts.json` from a fake pot whose
+bundle gives `exportsFacts` (`facts`), `add`, `sync`, `check` (one fixture per rule), `outdated`, `status`,
+`changelog`, `upgrade` (with a `0.y` series), tuteur's own pin (`tuteur`), `migrate`, `ci` against a local origin
+and a stub API, the workflows, `release verify` against a provider with signed tags and a mirror (`release`),
+what 0.3.0 does with graft's names that 0.2.x read
 (`graftnames`), and a consumer of graft v2.22.0 moved to tuteur v0.2.1 by [Move from graft v2](guides/move-from-graft.md),
 then to this tree by v0.3.0's Upgrading steps (`fromgraft`). `own` checks tuteur's own
 flake: no `inputs.self.submodules`, no pot in its lock, the command unchanged by an edit to mkFlake, and the docs
