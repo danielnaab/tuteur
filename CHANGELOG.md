@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.7.0 - 2026-12-24
+
+### Upgrading
+
+- With pot 0.15.0 or later in your flake, `tuteur check` fails until `.patterns/exports.facts.json` is written: run
+  `tuteur sync` after the upgrade and commit the file. An `upgrade` that moves tuteur itself to this version runs the
+  older tuteur's step, which does not write it. With an older pot nothing changes.
 
 ### Added
 
