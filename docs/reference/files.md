@@ -135,8 +135,10 @@ produces, for a reader that cannot evaluate Nix, such as grove. Its format is po
 
 - **Written with `kits.just`.** `add`, `sync` and `upgrade` write it where they write `kits.just` (the repository
   uses `kits.just`), only when it differs, and stage it: `tuteur: wrote .patterns/exports.facts.json`. It is
-  written through a temporary file, and a link is refused: `tuteur: .patterns/exports.facts.json is a symbolic
-  link; tuteur writes only a file there: remove it, then tuteur sync`.
+  written through a temporary file, mode 644, and a link is refused: `tuteur: .patterns/exports.facts.json is a
+  symbolic link; tuteur writes only a file there: remove it, then tuteur sync`. When git will not stage it (the
+  path is ignored), sync says so after the `wrote` line: `tuteur: .patterns/exports.facts.json is written but not
+  staged: git add refused it (is it ignored?); stage it with git add -f`.
 - **`tuteur check` compares it** when the bundle gives `exportsFacts`: the file must be there, with the same bytes.
   Else it fails: `tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync` (in a pot run, `… is stale
   or edited: run tuteur sync on the host (the patterns folder is read-only in a run)`).

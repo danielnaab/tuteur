@@ -233,12 +233,13 @@ exports_facts_write() {
     return 0
   fi
   tmp=$(mktemp "$PATTERNS/.tuteur-XXXXXX") || return 1
-  if ! { cp -- "$want" "$tmp" && mv -fT -- "$tmp" "$f"; }; then
+  if ! { cp -- "$want" "$tmp" && chmod 644 -- "$tmp" && mv -fT -- "$tmp" "$f"; }; then
     rm -f -- "$tmp"
     return 1
   fi
-  git add -- "$f" 2>/dev/null || true
   echo "tuteur: wrote $f"
+  git add -- "$f" 2>/dev/null \
+    || echo "tuteur: $f is written but not staged: git add refused it (is it ignored?); stage it with git add -f" >&2
 }
 
 # write_file PATH TEXT: TEXT and a newline into PATH, never through a link (F3): a temporary file beside it, moved over
