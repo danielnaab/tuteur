@@ -333,7 +333,7 @@ pattern_facts() {
 }
 
 cmd_check() {
-  local repo="" committed="" rc=0 name path url lt n=0 nt=0 tracked=() registered err system p msg pf rt
+  local repo="" committed="" rc=0 name path url lt n=0 nt=0 tracked=() registered err system p msg pf rt ef nokj efr
   while [ $# -gt 0 ]; do
     case $1 in
       -C) if [ $# -lt 2 ] || [ -z "$2" ]; then die "-C needs a repository"; fi; repo=$2; shift 2 ;;
@@ -402,9 +402,15 @@ cmd_check() {
   fi
   # kits.just (v2.18.0): the bytes the flake's kits generate, where the repository uses it
   if [ -z "$committed" ] && [ -n "${TUTEUR_IN_REPO:-}" ] && [ "$rc" = 0 ] && kits_just_wanted; then
+    ef=$PATTERNS/exports.facts.json nokj=""
     if ! has_pot_kits; then
+      nokj=1
       [ ! -e "$PATTERNS/kits.just" ] || bad "$PATTERNS/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file"
+      if [ -e "$ef" ] || [ -L "$ef" ]; then
+        bad "$ef is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file"
+      fi
     elif ! lt=$(kits_just_text 2>"$TUTEUR_TMP/kj.err"); then
+      nokj=1
       tail -5 "$TUTEUR_TMP/kj.err" >&2
       bad "$PATTERNS/kits.just: the flake's pot-kits doesn't evaluate (above)"
     elif [ -L "$PATTERNS/kits.just" ]; then
@@ -416,6 +422,24 @@ cmd_check() {
         bad "$PATTERNS/kits.just is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
       else
         bad "$PATTERNS/kits.just is stale or edited: tuteur sync"
+      fi
+    fi
+    # exports.facts.json (exports/1): the bytes of pot-kits' exportsFacts, where the flake's pot gives it (and it
+    # isn't ""); only once pot-kits' kitsJust evaluated (not nokj): a bundle that fails as a whole has its one line above
+    efr=0
+    [ -n "$nokj" ] || exports_facts_eval "$TUTEUR_TMP/exports.facts.json" 2>"$TUTEUR_TMP/ef.err" || efr=$?
+    if [ -z "$nokj" ] && [ "$efr" != 2 ] && [ "$efr" != 3 ]; then
+      if [ "$efr" != 0 ]; then
+        tail -5 "$TUTEUR_TMP/ef.err" >&2
+        bad "$ef: the flake's pot-kits doesn't evaluate (above)"
+      elif [ -L "$ef" ]; then
+        bad "$ef is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync"
+      elif [ ! -f "$ef" ] || ! cmp -s -- "$TUTEUR_TMP/exports.facts.json" "$ef"; then
+        if [ -n "${POT:-}" ]; then
+          bad "$ef is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
+        else
+          bad "$ef is stale or edited: tuteur sync"
+        fi
       fi
     fi
   fi

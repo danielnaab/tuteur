@@ -66,7 +66,9 @@ provider's wiring, and the consumer's.
    ```
 
    It prints `tuteur: wrote .patterns/kits.just`. Commit the file: `tuteur check` compares it with what the flake
-   generates ([kits.just](../reference/files.md#kitsjust)).
+   generates ([kits.just](../reference/files.md#kitsjust)). With pot 0.15.0 or later it also writes
+   `.patterns/exports.facts.json`, the recipes as facts for readers that cannot evaluate Nix: commit it too
+   ([exports.facts.json](../reference/files.md#exportsfactsjson)).
 
 4. Release the provider: a new field in a kit is a patch or minor release of yours, nothing removed.
 
@@ -87,6 +89,12 @@ nix run .#tuteur check
   is harmless.
 - **`tuteur: .patterns/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove
   the file`.** The same, for a consumer that has a `kits.just`.
+- **`tuteur: .patterns/exports.facts.json is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or
+  remove the file`.** The same, for an `exports.facts.json`; sync leaves the file and says so (`… left as it is: add
+  inputs.pot, or remove the file`).
+- **`tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`.** The file differs from the bundle's
+  `exportsFacts`, or is missing: run `tuteur sync` and commit the file. (After `tuteur upgrade` moved tuteur
+  itself from a version before this one, the older tuteur did not write it.)
 - **`tuteur: .patterns/kits.just's recipe X has the name of the justfile's own X: …`.** A kit's recipe never
   replaces the consumer's own; rename one of the two.
 - **`pot: …` while `pot-kits` builds.** pot's check of the kit: see pot's guide.
@@ -95,6 +103,6 @@ nix run .#tuteur check
 
 - [lib/mk-flake.nix](../../lib/mk-flake.nix): `inputs.pot`, the kits handed to `kitsFor`, the warning, the
   reserved names
-- [lib/common.sh](../../lib/common.sh), [lib/patterns.sh](../../lib/patterns.sh): `kits.just` in `sync`, `add`,
-  `upgrade` and `check`
-- `tests/run.sh`, section `kits`
+- [lib/common.sh](../../lib/common.sh), [lib/patterns.sh](../../lib/patterns.sh): `kits.just` and
+  `exports.facts.json` in `sync`, `add`, `upgrade` and `check`
+- `tests/run.sh`, sections `kits` and `facts`

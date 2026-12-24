@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`exports.facts.json`, beside `kits.just`.** pot 0.15.0's bundle gives `pot-kits.exportsFacts` (contract
+  `exports/1`): every recipe in the repository's kits, with its typed params and the fact it produces, for readers
+  that cannot evaluate Nix, such as grove. Where `add`, `sync` and `upgrade` write `kits.just`, they now write
+  `.patterns/exports.facts.json` from `exportsFacts` too, by evaluation alone and only when it differs, and stage it
+  (`tuteur: wrote .patterns/exports.facts.json`); `tuteur check` fails on a file that is missing or differs:
+  `tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`. A pot before 0.15.0 gives none, and kits
+  with no recipe give `""`: then nothing is written or checked, and sync leaves a file that is there, with one line.
+  With no `pot-kits` (no `inputs.pot`), check fails on a file that is there, as on a `kits.just`
+  ([exports.facts.json](docs/reference/files.md#exportsfactsjson)). `upgrade` that moves tuteur itself to this
+  version runs the older tuteur's step, which writes no `exports.facts.json`: run `tuteur sync` after it.
+
 ## v0.6.2 - 2026-12-11
 
 ### Fixed

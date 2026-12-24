@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of tuteur: providers are local bare repositories with release tags, added into
 # consumers as git submodules with file:// URLs. Sections: mkflake (discovery, wiring, the errors),
-# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), edge (edge signers; inputs that follow a branch), tuteur
+# nix (the Nix behaviours tuteur relies on: regression tests against Nix changes), kits (mkFlake's seam with pot), facts (exports.facts.json, beside kits.just), add, sync, check, outdated, status, changelog, upgrade, track (a pattern that follows a branch), edge (edge signers; inputs that follow a branch), tuteur
 # (tuteur's own pin), workflows, ci, release (release verify), releasecheck (release check), migrate. Needs nix, git and jq; fetches nixpkgs on the first run.
 # Usage: tests/run.sh [SECTION...] (from anywhere; default: every section, in order). KEEP=1 leaves the
 # work directory, to debug a failure.
@@ -2090,6 +2090,192 @@ EOF
   cd "$work"
 }
 
+# facts: exports.facts.json, a copy of pot-kits' exportsFacts (pot 0.15.0, contract exports/1), written and compared
+# like kits.just. No pot tuteur's tests pin has the attribute, so potfacts is the test pot with kitsFor's result
+# carrying an exportsFacts passthru: facts.json's bytes (no final newline), changed by editing it and relocking pot.
+# facts_want: the current directory's exportsFacts, the bytes nix eval --raw gives, into $work/facts-want (a $(...)
+# would drop a final newline)
+facts_want() { nix eval --raw ".#packages.$sys.pot-kits.exportsFacts" > "$work/facts-want"; }
+sec_facts() {
+  local pot pf=$work/potfacts
+  pot=$(pot_src) || fail "facts: dev/flake.nix has no pot input"
+  mkdir -p "$pf" && printf '{"version":1,"recipes":["outdated"]}' > "$pf/facts.json"
+  cat > "$pf/flake.nix" <<EOF
+{
+  inputs.pot.url = "path:$pot";
+  outputs = { pot, ... }: pot // {
+    lib = pot.lib // { pot = pot.lib.pot // {
+      kitsFor = a: (pot.lib.pot.kitsFor a).overrideAttrs (o: { passthru = (o.passthru or { }) // { exportsFacts = builtins.readFile ./facts.json; }; });
+    }; };
+  };
+}
+EOF
+  prov kf && release kf v1.0.0
+  local f=.patterns/exports.facts.json c=$work/fc
+  consumer "$c" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pf")" && cd "$c"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && commit init && quiet nix flake lock && commit lock
+  local want=$work/facts-want
+  ran "facts: the fake pot's pot-kits has exportsFacts" facts_want
+  expect "with no final newline" test "$(tail -c 1 "$want")" = "}"
+  ran "facts: sync writes exports.facts.json" g sync
+  expect "says so" has "tuteur: wrote $f"
+  expect "and kits.just" holds "tuteur: wrote .patterns/kits.just"
+  expect "the same bytes as exportsFacts" cmp -s "$want" "$f"
+  expect "readable by all (644, not mktemp's 600)" test "$(stat -c %a "$f")" = 644
+  expect "staged" test "$(git_ ls-files -- "$f")" = "$f"
+  expect "as written" git_ diff --quiet -- "$f"
+  commit facts
+  ran "facts: check, exports.facts.json current" g check
+  touch -d 2000-01-01 "$f"
+  local was
+  was=$(stat -c '%i %Y' "$f")
+  ran "facts: sync again" g sync
+  refuse "writes nothing" holds "tuteur: wrote $f"
+  expect "the file untouched" test "$(stat -c '%i %Y' "$f")" = "$was"
+  ran "facts: check, still current" g check
+  # edited: check fails naming the fix, sync writes it again
+  printf '{"edited":true}\n' > "$f"
+  refused "facts: check, exports.facts.json edited" g check
+  expect "names the fix" holds "tuteur: $f is stale or edited: tuteur sync"
+  # in a pot run the patterns folder is read-only: sync writes nothing and says where to run it; check says so too
+  ran "facts: sync in a pot run" env POT=work nix run .#tuteur -- sync
+  expect "says to sync on the host" holds "tuteur: $f is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "leaves the file" test "$(cat "$f")" = '{"edited":true}'
+  refused "facts: check in a pot run" env POT=work nix run .#tuteur -- check
+  expect "says to sync on the host" holds "tuteur: $f is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  # kits.just stale too: the pot run still reaches the facts step
+  cp .patterns/kits.just "$work/fkj" && echo "# edited" >> .patterns/kits.just
+  ran "facts: sync in a pot run, kits.just stale too" env POT=work nix run .#tuteur -- sync
+  expect "names kits.just" holds "tuteur: .patterns/kits.just is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "and the facts" holds "tuteur: $f is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "leaves the file" test "$(cat "$f")" = '{"edited":true}'
+  cp "$work/fkj" .patterns/kits.just
+  ran "facts: sync fixes it" g sync
+  expect "says so" has "tuteur: wrote $f"
+  expect "the same bytes" cmp -s "$want" "$f"
+  commit refix
+  ran "facts: and check passes" g check
+  git_ rm -q --cached "$f" && rm -f "$f" && commit "no facts"
+  refused "facts: check, exports.facts.json missing" g check
+  expect "names the fix" holds "tuteur: $f is stale or edited: tuteur sync"
+  ran "facts: sync writes it back" g sync
+  expect "the same bytes" cmp -s "$want" "$f"
+  commit facts-back
+  # stale after the flake changes: pot's exportsFacts moves, and upgrade writes it (as it writes kits.just)
+  printf '{"version":1,"recipes":["outdated","upgrade"]}\n' > "$pf/facts.json"
+  quiet nix flake update pot && commit relock
+  ran "facts: pot's exportsFacts changed" facts_want
+  refuse "the file is now stale" cmp -s "$want" "$f"
+  refused "facts: check, after exportsFacts changes" g check
+  expect "names the fix" holds "tuteur: $f is stale or edited: tuteur sync"
+  echo v2 > "$work/src/kf/v" && release kf v1.1.0
+  ran "facts: upgrade writes it" g upgrade kf
+  expect "says so" has "tuteur: wrote $f"
+  expect "the new bytes (a final newline kept)" cmp -s "$want" "$f"
+  commit upgraded
+  ran "facts: check after upgrade" g check
+  # a link: refused, its target untouched
+  echo keep > "$work/flinktarget" && ln -sfn "$work/flinktarget" "$f"
+  refused "facts: sync, exports.facts.json a link" g sync
+  expect "is refused" holds "tuteur: $f is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync"
+  expect "its target untouched" test "$(cat "$work/flinktarget")" = keep
+  refused "facts: check, exports.facts.json a link" g check
+  expect "names it" holds "tuteur: $f is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync"
+  rm -f "$f" && cp "$want" "$f"
+  # add writes it too
+  prov kfq && release kfq v1.0.0
+  git_ rm -q --cached "$f" && rm -f "$f"
+  ran "facts: add writes exports.facts.json too" g add "$(url kfq)"
+  expect "says so" has "tuteur: wrote $f"
+  expect "the same bytes" cmp -s "$want" "$f"
+  commit kfq
+  # an ignored exports.facts.json: written, and sync says it isn't staged
+  git_ rm -q --cached "$f" && rm -f "$f" && printf '%s\n' "$f" > .gitignore && commit ignored
+  ran "facts: sync, exports.facts.json ignored" g sync
+  expect "says it wrote it" has "tuteur: wrote $f"
+  expect "and that it isn't staged" has "tuteur: $f is written but not staged: git add refused it (is it ignored?); stage it with git add -f"
+  rm -f .gitignore && git_ add -f -- "$f" && commit not-ignored
+  ran "facts: check, staged again" g check
+  # inputs.pot dropped: no pot-kits, and a committed exports.facts.json: sync says so, check fails naming the fix
+  sed -i '/inputs.pot.url/d' flake.nix && quiet nix flake lock && commit no-pot
+  ran "facts: sync, no pot-kits, exports.facts.json there" g sync
+  expect "says so" has "tuteur: $f: this flake has no pot-kits (no inputs.pot); left as it is: add inputs.pot, or remove the file"
+  expect "leaves the file" cmp -s "$want" "$f"
+  refused "facts: check, no pot-kits, exports.facts.json there" g check
+  expect "names the fix" holds "tuteur: $f is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file"
+
+  # kits.just not wanted (no justfile naming it, no kits.just): neither file, nothing said of either
+  local c1=$work/fc1
+  consumer "$c1" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pf")" && cd "$c1"
+  by_hand kf && commit init && quiet nix flake lock && commit lock
+  ran "facts: sync, kits.just not wanted" g sync
+  expect "writes no exports.facts.json" test ! -e "$f"
+  expect "and no kits.just" test ! -e .patterns/kits.just
+  refuse "says nothing of exports.facts.json" holds "exports.facts.json"
+  ran "facts: check, kits.just not wanted" g check
+
+  # a pot before 0.15.0 (the test pot itself): kits.just, no exports.facts.json, and nothing said of it. Once
+  # dev/flake.nix's pot gives exportsFacts (0.15.0), this case needs a fake pot without it: the refusal below says so
+  local c0=$work/fc0
+  consumer "$c0" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pot")" && cd "$c0"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && commit init && quiet nix flake lock && commit lock
+  refused "facts: the test pot's pot-kits has no exportsFacts" nix eval --raw ".#packages.$sys.pot-kits.exportsFacts"
+  ran "facts: sync, a pot without exportsFacts" g sync
+  expect "writes kits.just" holds "tuteur: wrote .patterns/kits.just"
+  expect "and no exports.facts.json" test ! -e "$f"
+  refuse "says nothing of it" holds "exports.facts.json"
+  commit kitsjust
+  ran "facts: check, a pot without exportsFacts" g check
+  printf '{"stray":true}' > "$f" && cp "$f" "$work/fstray" && commit stray
+  ran "facts: sync, a stray exports.facts.json, a pot without exportsFacts" g sync
+  expect "says the pot gives none, in one line" test "$(grep -c "exports.facts.json" <<<"$out")" = 1
+  expect "that line" has "tuteur: $f: this flake's pot-kits gives no exportsFacts (a pot before 0.15.0); left as it is"
+  expect "leaves the file" cmp -s "$work/fstray" "$f"
+  ran "facts: check, a stray file, a pot without exportsFacts" g check
+
+  # an empty exportsFacts (no kit declares a recipe): as if the pot gave none, with its own line for a stray file
+  local pe=$work/potempty c2=$work/fc2
+  mkdir -p "$pe" && cp "$pf/flake.nix" "$pe/flake.nix" && : > "$pe/facts.json"
+  consumer "$c2" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pe")" && cd "$c2"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && commit init && quiet nix flake lock && commit lock
+  ran "facts: the empty fake pot's exportsFacts" facts_want
+  expect "is empty" test ! -s "$want"
+  ran "facts: sync, an empty exportsFacts" g sync
+  expect "writes kits.just" holds "tuteur: wrote .patterns/kits.just"
+  expect "and no exports.facts.json" test ! -e "$f"
+  refuse "says nothing of it" holds "exports.facts.json"
+  commit kitsjust
+  ran "facts: check, an empty exportsFacts" g check
+  printf '{"stray":true}' > "$f" && cp "$f" "$work/fstray" && commit stray
+  ran "facts: sync, a stray exports.facts.json, an empty exportsFacts" g sync
+  expect "says it is empty, in one line" test "$(grep -c "exports.facts.json" <<<"$out")" = 1
+  expect "that line" has "tuteur: $f: this flake's pot-kits gives an empty exportsFacts (no kit declares a recipe); left as it is"
+  expect "leaves the file" cmp -s "$work/fstray" "$f"
+  ran "facts: check, a stray file, an empty exportsFacts" g check
+
+  # an exportsFacts that doesn't evaluate (kitsJust does): sync leaves the file, check fails; neither reads it as
+  # a pot that gives none
+  local pt=$work/potthrow c3=$work/fc3
+  mkdir -p "$pt" && sed 's|builtins.readFile ./facts.json|throw "facts: no facts here"|' "$pf/flake.nix" > "$pt/flake.nix"
+  consumer "$c3" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pt")" && cd "$c3"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && printf '{"stray":true}' > "$f" && cp "$f" "$work/fstray" && commit init && quiet nix flake lock && commit lock
+  refused "facts: the throwing fake pot's exportsFacts" facts_want
+  ran "facts: sync, exportsFacts doesn't evaluate" g sync
+  expect "writes kits.just" holds "tuteur: wrote .patterns/kits.just"
+  expect "says so" has "tuteur: $f: the flake's pot-kits doesn't evaluate (above); left as it is"
+  expect "with the error" holds "facts: no facts here"
+  refuse "not as a pot that gives none" holds "gives no exportsFacts"
+  expect "leaves the file" cmp -s "$work/fstray" "$f"
+  commit kitsjust
+  refused "facts: check, exportsFacts doesn't evaluate" g check
+  expect "says so" holds "tuteur: $f: the flake's pot-kits doesn't evaluate (above)"
+  cd "$work"
+}
+
 # graftnames: graft's names, which tuteur 0.2.x read and 0.3.0 no longer does: each one a consumer could still have
 # is an error naming the way on, or is ignored where nothing breaks. What 0.3.0 still reads: the input name graft
 # (through 0.x), a provider's tuteur.nix (through 0.x, after pattern.nix), and GRAFT_SSH_KEY after TUTEUR_SSH_KEY.
@@ -2317,7 +2503,7 @@ sec_own() {
   expect "own: and a comment in lib/common.sh changes it (the experiment sees tuteur's sources)" test "$b0" != "$b1"
 }
 
-sections=(own contracts mkflake tarball nix try kits add sync check outdated status changelog upgrade track edge tuteur workflows ci release releasecheck migrate graftnames fromgraft)
+sections=(own contracts mkflake tarball nix try kits facts add sync check outdated status changelog upgrade track edge tuteur workflows ci release releasecheck migrate graftnames fromgraft)
 [ $# -eq 0 ] || sections=("$@")
 for s in "${sections[@]}"; do
   echo "== $s"
