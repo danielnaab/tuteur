@@ -143,6 +143,10 @@ produces, for a reader that cannot evaluate Nix, such as grove. Its format is po
 - **A pot before 0.15.0** gives no `exportsFacts`: nothing is written or checked, and nothing said. A file left
   there stays, and sync says so: `tuteur: .patterns/exports.facts.json: this flake's pot-kits gives no
   exportsFacts (a pot before 0.15.0); left as it is`.
+- **No `pot-kits`** (no `inputs.pot`): nothing is written. A file left there stays; sync says so, `tuteur:
+  .patterns/exports.facts.json: this flake has no pot-kits (no inputs.pot); left as it is: add inputs.pot, or
+  remove the file`, and check fails: `tuteur: .patterns/exports.facts.json is here but this flake has no pot-kits
+  (no inputs.pot): add inputs.pot, or remove the file`.
 - **No recipe in the kits:** `exportsFacts` is `""`, and tuteur treats it as none: nothing is written or checked. A
   file left there stays, and sync says so: `tuteur: .patterns/exports.facts.json: this flake's pot-kits gives an
   empty exportsFacts (no kit declares a recipe); left as it is`.

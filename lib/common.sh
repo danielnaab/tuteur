@@ -136,17 +136,20 @@ kits_just_wanted() {
 # kits_just_text: the kits.just the flake's pot-kits generates (pot-lib/1's passthru.kitsJust), by evaluation
 # alone: no build, nothing copied that the repository's own app has not evaluated already
 kits_just_text() {
-  local system
-  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
-  nix_ eval --raw "$FLAKE_REF#packages.$system.pot-kits.kitsJust"
+  current_system || return 1
+  nix_ eval --raw "$FLAKE_REF#packages.$tuteur_system.pot-kits.kitsJust"
+}
+
+# current_system: tuteur_system, builtins.currentSystem, evaluated once per command
+current_system() {
+  [ -n "${tuteur_system:-}" ] || tuteur_system=$(nix_ eval --impure --raw --expr builtins.currentSystem)
 }
 
 # has_pot_kits: whether the flake has packages.<system>.pot-kits: mkFlake gives it only when the consumer takes pot
 # as an input of its own (inputs.pot)
 has_pot_kits() {
-  local system
-  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
-  [ "$(nix_ eval --json "$FLAKE_REF#packages.$system" --apply 'p: p ? pot-kits' 2>/dev/null)" = true ]
+  current_system || return 1
+  [ "$(nix_ eval --json "$FLAKE_REF#packages.$tuteur_system" --apply 'p: p ? pot-kits' 2>/dev/null)" = true ]
 }
 
 # kits_just_write: tuteur sync's and upgrade's step: write PATTERNS/kits.just when it is wanted and differs
@@ -155,6 +158,9 @@ kits_just_write() {
   kits_just_wanted || return 0
   if ! has_pot_kits; then
     echo "tuteur: $PATTERNS/kits.just: this flake has no pot-kits (no inputs.pot); not written" >&2
+    if [ -e "$PATTERNS/exports.facts.json" ] || [ -L "$PATTERNS/exports.facts.json" ]; then
+      echo "tuteur: $PATTERNS/exports.facts.json: this flake has no pot-kits (no inputs.pot); left as it is: add inputs.pot, or remove the file" >&2
+    fi
     return 0
   fi
   if ! want=$(kits_just_text 2>"$TUTEUR_TMP/kj.err"); then
@@ -180,43 +186,43 @@ kits_just_write() {
   exports_facts_write
 }
 
-# has_exports_facts: whether the flake's pot-kits has passthru.exportsFacts (contract exports/1, pot 0.15.0 and
-# later); a pot before it gives none
-has_exports_facts() {
-  local system
-  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
-  [ "$(nix_ eval --json "$FLAKE_REF#packages.$system.pot-kits" --apply 'p: p ? exportsFacts' 2>/dev/null)" = true ]
-}
-
-# exports_facts_text FILE: pot-kits' exportsFacts into FILE, its exact bytes, by evaluation alone
-exports_facts_text() {
-  local system
-  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
-  nix_ eval --raw "$FLAKE_REF#packages.$system.pot-kits.exportsFacts" >"$1"
+# exports_facts_eval FILE: pot-kits' passthru.exportsFacts (contract exports/1, pot 0.15.0 and later), by one
+# evaluation, for a flake that has pot-kits. 0: its bytes in FILE, exactly (jq -j: no newline added); 2: the pot gives
+# none (no attribute, a pot before 0.15.0); 3: it is "" (no kit declares a recipe); 1: it doesn't evaluate, or isn't
+# a string (the error on stderr)
+exports_facts_eval() {
+  local json
+  current_system || return 1
+  json=$(nix_ eval --json "$FLAKE_REF#packages.$tuteur_system.pot-kits" --apply 'p: p.exportsFacts or null') || return 1
+  case $json in
+    null) return 2 ;;
+    '""') return 3 ;;
+  esac
+  jq -je 'if type == "string" then . else error("pot-kits.exportsFacts is \(type), not a string") end' <<<"$json" >"$1"
 }
 
 # exports_facts_write: kits_just_write's second step: PATTERNS/exports.facts.json, a copy of pot-kits' exportsFacts,
 # when it differs; nothing when the flake's pot gives none or gives "" (one line when a file is there all the same)
 exports_facts_write() {
-  local f=$PATTERNS/exports.facts.json want=$TUTEUR_TMP/exports.facts.json tmp
-  if ! has_exports_facts; then
-    if [ -e "$f" ] || [ -L "$f" ]; then
-      echo "tuteur: $f: this flake's pot-kits gives no exportsFacts (a pot before 0.15.0); left as it is" >&2
-    fi
-    return 0
-  fi
-  if ! exports_facts_text "$want" 2>"$TUTEUR_TMP/ef.err"; then
-    tail -3 "$TUTEUR_TMP/ef.err" >&2
-    echo "tuteur: $f: the flake's pot-kits doesn't evaluate (above); left as it is" >&2
-    return 0
-  fi
-  # "" when the kits declare no recipe: no file, as with a pot that gives none
-  if [ ! -s "$want" ]; then
-    if [ -e "$f" ] || [ -L "$f" ]; then
-      echo "tuteur: $f: this flake's pot-kits gives an empty exportsFacts (no kit declares a recipe); left as it is" >&2
-    fi
-    return 0
-  fi
+  local f=$PATTERNS/exports.facts.json want=$TUTEUR_TMP/exports.facts.json tmp rc=0
+  exports_facts_eval "$want" 2>"$TUTEUR_TMP/ef.err" || rc=$?
+  case $rc in
+    0) ;;
+    2|3)
+      # a pot before 0.15.0 gives none; "" when the kits declare no recipe: no file either way
+      if [ -e "$f" ] || [ -L "$f" ]; then
+        if [ "$rc" = 2 ]; then
+          echo "tuteur: $f: this flake's pot-kits gives no exportsFacts (a pot before 0.15.0); left as it is" >&2
+        else
+          echo "tuteur: $f: this flake's pot-kits gives an empty exportsFacts (no kit declares a recipe); left as it is" >&2
+        fi
+      fi
+      return 0 ;;
+    *)
+      tail -3 "$TUTEUR_TMP/ef.err" >&2
+      echo "tuteur: $f: the flake's pot-kits doesn't evaluate (above); left as it is" >&2
+      return 0 ;;
+  esac
   if [ -L "$f" ]; then
     echo "tuteur: $f is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync" >&2
     return 1
