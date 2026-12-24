@@ -2122,6 +2122,7 @@ EOF
   expect "says so" has "tuteur: wrote $f"
   expect "and kits.just" holds "tuteur: wrote .patterns/kits.just"
   expect "the same bytes as exportsFacts" cmp -s "$want" "$f"
+  expect "readable by all (644, not mktemp's 600)" test "$(stat -c %a "$f")" = 644
   expect "staged" test "$(git_ ls-files -- "$f")" = "$f"
   expect "as written" git_ diff --quiet -- "$f"
   commit facts
@@ -2189,6 +2190,20 @@ EOF
   expect "says so" has "tuteur: wrote $f"
   expect "the same bytes" cmp -s "$want" "$f"
   commit kfq
+  # an ignored exports.facts.json: written, and sync says it isn't staged
+  git_ rm -q --cached "$f" && rm -f "$f" && printf '%s\n' "$f" > .gitignore && commit ignored
+  ran "facts: sync, exports.facts.json ignored" g sync
+  expect "says it wrote it" has "tuteur: wrote $f"
+  expect "and that it isn't staged" has "tuteur: $f is written but not staged: git add refused it (is it ignored?); stage it with git add -f"
+  rm -f .gitignore && git_ add -f -- "$f" && commit not-ignored
+  ran "facts: check, staged again" g check
+  # inputs.pot dropped: no pot-kits, and a committed exports.facts.json: sync says so, check fails naming the fix
+  sed -i '/inputs.pot.url/d' flake.nix && quiet nix flake lock && commit no-pot
+  ran "facts: sync, no pot-kits, exports.facts.json there" g sync
+  expect "says so" has "tuteur: $f: this flake has no pot-kits (no inputs.pot); left as it is: add inputs.pot, or remove the file"
+  expect "leaves the file" cmp -s "$want" "$f"
+  refused "facts: check, no pot-kits, exports.facts.json there" g check
+  expect "names the fix" holds "tuteur: $f is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file"
 
   # kits.just not wanted (no justfile naming it, no kits.just): neither file, nothing said of either
   local c1=$work/fc1
@@ -2240,6 +2255,24 @@ EOF
   expect "that line" has "tuteur: $f: this flake's pot-kits gives an empty exportsFacts (no kit declares a recipe); left as it is"
   expect "leaves the file" cmp -s "$work/fstray" "$f"
   ran "facts: check, a stray file, an empty exportsFacts" g check
+
+  # an exportsFacts that doesn't evaluate (kitsJust does): sync leaves the file, check fails; neither reads it as
+  # a pot that gives none
+  local pt=$work/potthrow c3=$work/fc3
+  mkdir -p "$pt" && sed 's|builtins.readFile ./facts.json|throw "facts: no facts here"|' "$pf/flake.nix" > "$pt/flake.nix"
+  consumer "$c3" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pt")" && cd "$c3"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && printf '{"stray":true}' > "$f" && cp "$f" "$work/fstray" && commit init && quiet nix flake lock && commit lock
+  refused "facts: the throwing fake pot's exportsFacts" facts_want
+  ran "facts: sync, exportsFacts doesn't evaluate" g sync
+  expect "writes kits.just" holds "tuteur: wrote .patterns/kits.just"
+  expect "says so" has "tuteur: $f: the flake's pot-kits doesn't evaluate (above); left as it is"
+  expect "with the error" holds "facts: no facts here"
+  refuse "not as a pot that gives none" holds "gives no exportsFacts"
+  expect "leaves the file" cmp -s "$work/fstray" "$f"
+  commit kitsjust
+  refused "facts: check, exportsFacts doesn't evaluate" g check
+  expect "says so" holds "tuteur: $f: the flake's pot-kits doesn't evaluate (above)"
   cd "$work"
 }
 
