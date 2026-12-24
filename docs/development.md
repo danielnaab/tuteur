@@ -67,8 +67,8 @@ bash tests/run.sh mkflake kits   # some sections only
 KEEP=1 bash tests/run.sh         # the same, and keep the work directory to debug a failure
 ```
 
-`nix flake check` runs `shellcheck`, and `rex-lua`: the Rex module's tests with a plain Lua 5.1 (`cd rex && lua test_tuteur.lua` by hand). The `kits` section of `tests/run.sh` needs pot: it reads the `pot` input of
-`dev/flake.nix` (source only, `flake = false`), and its test consumers take it as `inputs.pot`. Move that input to
+`nix flake check` runs `shellcheck`, and `rex-lua`: the Rex module's tests with a plain Lua 5.1 (`cd rex && lua test_tuteur.lua` by hand). The `kits` and `facts` sections of `tests/run.sh` need pot: they read the `pot` input of
+`dev/flake.nix` (source only, `flake = false`), and their test consumers take it as `inputs.pot`. Move that input to
 pot's newest release with tuteur's; while both are developed together, point it at a local checkout
 (`path:/ABSOLUTE/PATH/TO/pot`) and run `nix flake update pot --flake ./dev`.
 
@@ -98,7 +98,7 @@ checkout's working tree as a `path:` input, and a tarball of it as a `tarball+fi
 
 `tests/run.sh` builds local bare provider repositories with tags and `file://` submodule URLs, and covers
 mkFlake (discovery, isolation, siblings, collisions, the evaluation errors), the Nix fetch rules that tuteur
-depends on, the seam between mkFlake and pot's `kitsFor` (`kits`), `add`, `sync`, `check` (one fixture per rule),
+depends on, the seam between mkFlake and pot's `kitsFor` (`kits`), `exports.facts.json` from a fake pot whose bundle gives `exportsFacts` (`facts`), `add`, `sync`, `check` (one fixture per rule),
 `outdated`, `status`, `changelog`, `upgrade` (with a `0.y` series), tuteur's own pin (`tuteur`), `migrate`, `ci`
 against a local origin and a stub API, the workflows, `release verify` against a provider with signed tags and
 a mirror (`release`), what 0.3.0 does with graft's names that 0.2.x read

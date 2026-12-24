@@ -89,6 +89,9 @@ nix run .#tuteur check
   is harmless.
 - **`tuteur: .patterns/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove
   the file`.** The same, for a consumer that has a `kits.just`.
+- **`tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`.** The file differs from the bundle's
+  `exportsFacts`, or is missing: run `tuteur sync` and commit the file. (After `tuteur upgrade` moved tuteur
+  itself from a version before this one, the older tuteur did not write it.)
 - **`tuteur: .patterns/kits.just's recipe X has the name of the justfile's own X: …`.** A kit's recipe never
   replaces the consumer's own; rename one of the two.
 - **`pot: …` while `pot-kits` builds.** pot's check of the kit: see pot's guide.
@@ -99,4 +102,4 @@ nix run .#tuteur check
   reserved names
 - [lib/common.sh](../../lib/common.sh), [lib/patterns.sh](../../lib/patterns.sh): `kits.just` and
   `exports.facts.json` in `sync`, `add`, `upgrade` and `check`
-- `tests/run.sh`, section `kits`
+- `tests/run.sh`, sections `kits` and `facts`

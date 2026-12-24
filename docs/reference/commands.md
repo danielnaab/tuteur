@@ -204,7 +204,8 @@ tuteur: .patterns/pa at v1.0.0 (abc1234), not the recorded def5678: left as it i
 
 Then it writes the marker README (`tuteur: wrote .patterns/README.md` when it changed) and
 [`kits.just`](files.md#kitsjust) when the repository uses it (`tuteur: wrote .patterns/kits.just`), with
-[`exports.facts.json`](files.md#exportsfactsjson) when the flake's `pot-kits` gives one (pot 0.15.0 or later), and refreshes tuteur's
+[`exports.facts.json`](files.md#exportsfactsjson) when the flake's `pot-kits` gives one (pot 0.15.0 or later),
+and refreshes tuteur's
 workflows (`tuteur: refreshed .forgejo/workflows/FILE`; a workflow of graft's, `graft-NAME.yaml`, is not tuteur's
 since 0.3.0: `check` names it).
 Without `inputs.pot` it writes no `kits.just`: `tuteur: .patterns/kits.just: this flake has no pot-kits (no
@@ -462,9 +463,10 @@ interface), and is `null` when there is none. A pattern or input that follows a 
   fetches the new tag and runs `nix flake update tuteur` through an empty fetch cache of its own (an
   `XDG_CACHE_HOME` in its temporary folder, and no global flake registry), so the lock holds the tag's own tree
   ([A polluted fetch cache](nix-behaviours.md#a-polluted-fetch-cache-locks-the-wrong-tree)), then runs the new
-  version's `lib/refresh.sh`, which writes the marker README and
-  `kits.just` (where the repository uses it) with `exports.facts.json`, and refreshes tuteur's workflows
-  ([the version-crossing interface](../development.md#the-version-crossing-interface)). It moves tuteur only to a
+  version's `lib/refresh.sh`, which writes the marker README and refreshes tuteur's workflows
+  ([the version-crossing interface](../development.md#the-version-crossing-interface)); then the running tuteur
+  writes `kits.just` (where the repository uses it), with `exports.facts.json` from this version on. A move from a
+  tuteur before it writes no `exports.facts.json`: run `tuteur sync` after it, or check fails on the missing file. It moves tuteur only to a
   version with that script (`tuteur: tuteur v0.0.9 has no lib/refresh.sh, so tuteur upgrade can't hand it this
   repository; move it by hand`), and in CI only from `tuteur ci` (`tuteur: not moving tuteur itself from a CI job
   that isn't tuteur ci (…)`).

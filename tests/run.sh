@@ -2137,6 +2137,12 @@ EOF
   printf '{"edited":true}\n' > "$f"
   refused "facts: check, exports.facts.json edited" g check
   expect "names the fix" holds "tuteur: $f is stale or edited: tuteur sync"
+  # in a pot run the patterns folder is read-only: sync writes nothing and says where to run it; check says so too
+  ran "facts: sync in a pot run" env POT=work nix run .#tuteur -- sync
+  expect "says to sync on the host" holds "tuteur: $f is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "leaves the file" test "$(cat "$f")" = '{"edited":true}'
+  refused "facts: check in a pot run" env POT=work nix run .#tuteur -- check
+  expect "says to sync on the host" holds "tuteur: $f is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
   ran "facts: sync fixes it" g sync
   expect "says so" has "tuteur: wrote $f"
   expect "the same bytes" cmp -s "$want" "$f"

@@ -11,7 +11,8 @@
   (`tuteur: wrote .patterns/exports.facts.json`); `tuteur check` fails on a file that is missing or differs:
   `tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`. A pot before 0.15.0 gives none, and kits
   with no recipe give `""`: then nothing is written or checked, and sync leaves a file that is there, with one line
-  ([exports.facts.json](docs/reference/files.md#exportsfactsjson)).
+  ([exports.facts.json](docs/reference/files.md#exportsfactsjson)). `upgrade` that moves tuteur itself to this
+  version runs the older tuteur's step, which writes no `exports.facts.json`: run `tuteur sync` after it.
 
 ## v0.6.2 - 2026-12-11
 
