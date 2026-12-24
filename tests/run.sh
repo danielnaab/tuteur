@@ -2143,6 +2143,13 @@ EOF
   expect "leaves the file" test "$(cat "$f")" = '{"edited":true}'
   refused "facts: check in a pot run" env POT=work nix run .#tuteur -- check
   expect "says to sync on the host" holds "tuteur: $f is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  # kits.just stale too: the pot run still reaches the facts step
+  cp .patterns/kits.just "$work/fkj" && echo "# edited" >> .patterns/kits.just
+  ran "facts: sync in a pot run, kits.just stale too" env POT=work nix run .#tuteur -- sync
+  expect "names kits.just" holds "tuteur: .patterns/kits.just is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "and the facts" holds "tuteur: $f is stale: run tuteur sync on the host (the patterns folder is read-only in a run)"
+  expect "leaves the file" test "$(cat "$f")" = '{"edited":true}'
+  cp "$work/fkj" .patterns/kits.just
   ran "facts: sync fixes it" g sync
   expect "says so" has "tuteur: wrote $f"
   expect "the same bytes" cmp -s "$want" "$f"
@@ -2193,7 +2200,8 @@ EOF
   refuse "says nothing of exports.facts.json" holds "exports.facts.json"
   ran "facts: check, kits.just not wanted" g check
 
-  # a pot before 0.15.0 (the test pot itself): kits.just, no exports.facts.json, and nothing said of it
+  # a pot before 0.15.0 (the test pot itself): kits.just, no exports.facts.json, and nothing said of it. Once
+  # dev/flake.nix's pot gives exportsFacts (0.15.0), this case needs a fake pot without it: the refusal below says so
   local c0=$work/fc0
   consumer "$c0" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pot")" && cd "$c0"
   printf 'import? ".patterns/kits.just"\n' > justfile

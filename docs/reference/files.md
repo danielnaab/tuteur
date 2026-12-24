@@ -146,7 +146,8 @@ produces, for a reader that cannot evaluate Nix, such as grove. Its format is po
 - **No recipe in the kits:** `exportsFacts` is `""`, and tuteur treats it as none: nothing is written or checked. A
   file left there stays, and sync says so: `tuteur: .patterns/exports.facts.json: this flake's pot-kits gives an
   empty exportsFacts (no kit declares a recipe); left as it is`.
-- **When the bundle does not evaluate,** sync leaves the file as it is: `tuteur: .patterns/exports.facts.json: the
+- **When `exportsFacts` does not evaluate** (and `kitsJust` does; a bundle that fails as a whole gets the
+  `kits.just` line alone), sync leaves the file as it is: `tuteur: .patterns/exports.facts.json: the
   flake's pot-kits doesn't evaluate (above); left as it is`; check fails: `tuteur: .patterns/exports.facts.json:
   the flake's pot-kits doesn't evaluate (above)`.
 - **In a pot run** the patterns folder is read-only: sync does not write it, and says `tuteur:
