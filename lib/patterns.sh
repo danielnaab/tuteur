@@ -333,7 +333,7 @@ pattern_facts() {
 }
 
 cmd_check() {
-  local repo="" committed="" rc=0 name path url lt n=0 nt=0 tracked=() registered err system p msg pf rt
+  local repo="" committed="" rc=0 name path url lt n=0 nt=0 tracked=() registered err system p msg pf rt ef
   while [ $# -gt 0 ]; do
     case $1 in
       -C) if [ $# -lt 2 ] || [ -z "$2" ]; then die "-C needs a repository"; fi; repo=$2; shift 2 ;;
@@ -416,6 +416,24 @@ cmd_check() {
         bad "$PATTERNS/kits.just is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
       else
         bad "$PATTERNS/kits.just is stale or edited: tuteur sync"
+      fi
+    fi
+    # exports.facts.json (exports/1): the bytes of pot-kits' exportsFacts, where the flake's pot gives it (and it isn't "")
+    ef=$PATTERNS/exports.facts.json
+    if has_pot_kits && has_exports_facts; then
+      if ! exports_facts_text "$TUTEUR_TMP/exports.facts.json" 2>"$TUTEUR_TMP/ef.err"; then
+        tail -5 "$TUTEUR_TMP/ef.err" >&2
+        bad "$ef: the flake's pot-kits doesn't evaluate (above)"
+      elif [ ! -s "$TUTEUR_TMP/exports.facts.json" ]; then
+        :   # "" when the kits declare no recipe: no file to compare
+      elif [ -L "$ef" ]; then
+        bad "$ef is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync"
+      elif [ ! -f "$ef" ] || ! cmp -s -- "$TUTEUR_TMP/exports.facts.json" "$ef"; then
+        if [ -n "${POT:-}" ]; then
+          bad "$ef is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)"
+        else
+          bad "$ef is stale or edited: tuteur sync"
+        fi
       fi
     fi
   fi

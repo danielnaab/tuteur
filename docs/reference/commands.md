@@ -203,7 +203,8 @@ tuteur: .patterns/pa at v1.0.0 (abc1234), not the recorded def5678: left as it i
 ```
 
 Then it writes the marker README (`tuteur: wrote .patterns/README.md` when it changed) and
-[`kits.just`](files.md#kitsjust) when the repository uses it (`tuteur: wrote .patterns/kits.just`), and refreshes tuteur's
+[`kits.just`](files.md#kitsjust) when the repository uses it (`tuteur: wrote .patterns/kits.just`), with
+[`exports.facts.json`](files.md#exportsfactsjson) when the flake's `pot-kits` gives one (pot 0.15.0 or later), and refreshes tuteur's
 workflows (`tuteur: refreshed .forgejo/workflows/FILE`; a workflow of graft's, `graft-NAME.yaml`, is not tuteur's
 since 0.3.0: `check` names it).
 Without `inputs.pot` it writes no `kits.just`: `tuteur: .patterns/kits.just: this flake has no pot-kits (no
@@ -240,9 +241,10 @@ The marker README's commands name this flake's run command: `nix run .#tuteur` f
 | … and that tag is upstream | `tuteur: .patterns/pa: tag v1.0.1 exists locally but not at URL: push it (git -C .patterns/pa push origin v1.0.1)` |
 | The tools and checks evaluate (from `nix run .#tuteur` only, after every other rule passed) | `tuteur: the flake's tools or checks don't evaluate (above): a provider's pattern.nix fails` |
 | `<patterns>/kits.just` matches what the flake generates, when the repository uses it (the file exists, or the top `justfile` names `<patterns>/kits.just`); from `nix run .#tuteur` only, not `--committed` | `tuteur: .patterns/kits.just is stale or edited: tuteur sync`; inside a pot run, `tuteur: .patterns/kits.just is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)`; when the flake's bundle fails, `tuteur: .patterns/kits.just: the flake's pot-kits doesn't evaluate (above)`; when the flake has no `pot-kits` (no `inputs.pot`) and the file is there, `tuteur: .patterns/kits.just is here but this flake has no pot-kits (no inputs.pot): add inputs.pot, or remove the file` |
+| `<patterns>/exports.facts.json` has the bytes of the bundle's `exportsFacts`, when `kits.just` is checked and the bundle gives one that is not `""` (pot 0.15.0 or later; [exports.facts.json](files.md#exportsfactsjson)) | `tuteur: .patterns/exports.facts.json is stale or edited: tuteur sync`; inside a pot run, `tuteur: .patterns/exports.facts.json is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)`; when the flake's bundle fails, `tuteur: .patterns/exports.facts.json: the flake's pot-kits doesn't evaluate (above)` |
 | `<patterns>/README.md` is the text tuteur writes: its rules and a link to each pattern's guide; from `nix run .#tuteur` only, not `--committed`, once every pattern is filled | `tuteur: .patterns/README.md is stale or edited: tuteur sync`; inside a pot run, `tuteur: .patterns/README.md is stale or edited: run tuteur sync on the host (the patterns folder is read-only in a run)` |
 | No `kits.just` recipe has the name of one of the top `justfile`'s own (when it is used) | `tuteur: .patterns/kits.just's recipe X has the name of the justfile's own X: rename one (a kit's recipe never replaces yours)`; `sync` warns with the same line |
-| `kits.just` is a file, not a link | `tuteur: .patterns/kits.just is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync` |
+| `kits.just` and `exports.facts.json` are files, not links | `tuteur: .patterns/kits.just is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync` (the same for `exports.facts.json`) |
 | Each root input of the flake's `flake.lock` at a version tag (`github:`, or `git` such as tuteur's own pin) holds its tag's tree: its `narHash` is the NAR hash of `git archive` of the locked commit, fetched by its tag, with the provider's `export-ignore` rules for `github:` and `exportIgnore` inputs and without them for other `git` inputs (both modes) | `tuteur: flake.lock pins tuteur at v0.1.0 (928a188) with narHash sha256-…, but its tag's git archive hashes to sha256-…: Nix's fetch cache probably gave the lock a tree that another fetch of that commit left there (a git+file: or . fetch keeps the files a provider export-ignores), and a machine without that cache, such as CI, fails with NAR hash mismatch: re-lock tuteur through an empty fetch cache: XDG_CACHE_HOME=$(mktemp -d) nix flake update tuteur` (for a flake in a subdirectory, `nix flake update --flake path:… tuteur`). A pin it cannot fetch gets a note and no failure: `tuteur: can't fetch tuteur's v0.1.0 from URL (…): flake.lock's narHash for it not compared with its tag's git archive` |
 | tuteur's workflows match this version's | as in [Files](files.md#tuteurs-workflows) |
 | No workflow is graft's (a `graft-NAME.yaml` with graft's marker: it runs `nix run .#graft`) | `tuteur: .forgejo/workflows/graft-check.yaml is graft v2's workflow, which runs nix run .#graft, an app tuteur 0.3.0 doesn't give: copy tuteur's tuteur-check.yaml (template/.forgejo/workflows/) into .forgejo/workflows/ in its place, then tuteur sync; or tuteur 0.3.0 no longer reads graft's names: move with tuteur 0.2.x first (…)` |
@@ -461,7 +463,7 @@ interface), and is `null` when there is none. A pattern or input that follows a 
   `XDG_CACHE_HOME` in its temporary folder, and no global flake registry), so the lock holds the tag's own tree
   ([A polluted fetch cache](nix-behaviours.md#a-polluted-fetch-cache-locks-the-wrong-tree)), then runs the new
   version's `lib/refresh.sh`, which writes the marker README and
-  `kits.just` (where the repository uses it), and refreshes tuteur's workflows
+  `kits.just` (where the repository uses it) with `exports.facts.json`, and refreshes tuteur's workflows
   ([the version-crossing interface](../development.md#the-version-crossing-interface)). It moves tuteur only to a
   version with that script (`tuteur: tuteur v0.0.9 has no lib/refresh.sh, so tuteur upgrade can't hand it this
   repository; move it by hand`), and in CI only from `tuteur ci` (`tuteur: not moving tuteur itself from a CI job

@@ -66,7 +66,9 @@ provider's wiring, and the consumer's.
    ```
 
    It prints `tuteur: wrote .patterns/kits.just`. Commit the file: `tuteur check` compares it with what the flake
-   generates ([kits.just](../reference/files.md#kitsjust)).
+   generates ([kits.just](../reference/files.md#kitsjust)). With pot 0.15.0 or later it also writes
+   `.patterns/exports.facts.json`, the recipes as facts for readers that cannot evaluate Nix: commit it too
+   ([exports.facts.json](../reference/files.md#exportsfactsjson)).
 
 4. Release the provider: a new field in a kit is a patch or minor release of yours, nothing removed.
 
@@ -95,6 +97,6 @@ nix run .#tuteur check
 
 - [lib/mk-flake.nix](../../lib/mk-flake.nix): `inputs.pot`, the kits handed to `kitsFor`, the warning, the
   reserved names
-- [lib/common.sh](../../lib/common.sh), [lib/patterns.sh](../../lib/patterns.sh): `kits.just` in `sync`, `add`,
-  `upgrade` and `check`
+- [lib/common.sh](../../lib/common.sh), [lib/patterns.sh](../../lib/patterns.sh): `kits.just` and
+  `exports.facts.json` in `sync`, `add`, `upgrade` and `check`
 - `tests/run.sh`, section `kits`

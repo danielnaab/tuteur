@@ -176,6 +176,62 @@ kits_just_write() {
     echo "tuteur: wrote $PATTERNS/kits.just"
   fi
   kits_just_clashes "$want" >&2 || true
+  exports_facts_write
+}
+
+# has_exports_facts: whether the flake's pot-kits has passthru.exportsFacts (contract exports/1, pot 0.15.0 and
+# later); a pot before it gives none
+has_exports_facts() {
+  local system
+  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
+  [ "$(nix_ eval --json "$FLAKE_REF#packages.$system.pot-kits" --apply 'p: p ? exportsFacts' 2>/dev/null)" = true ]
+}
+
+# exports_facts_text FILE: pot-kits' exportsFacts into FILE, its exact bytes, by evaluation alone
+exports_facts_text() {
+  local system
+  system=$(nix_ eval --impure --raw --expr builtins.currentSystem) || return 1
+  nix_ eval --raw "$FLAKE_REF#packages.$system.pot-kits.exportsFacts" >"$1"
+}
+
+# exports_facts_write: kits_just_write's second step: PATTERNS/exports.facts.json, a copy of pot-kits' exportsFacts,
+# when it differs; nothing when the flake's pot gives none or gives "" (one line when a file is there all the same)
+exports_facts_write() {
+  local f=$PATTERNS/exports.facts.json want=$TUTEUR_TMP/exports.facts.json tmp
+  if ! has_exports_facts; then
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      echo "tuteur: $f: this flake's pot-kits gives no exportsFacts (a pot before 0.15.0); left as it is" >&2
+    fi
+    return 0
+  fi
+  if ! exports_facts_text "$want" 2>"$TUTEUR_TMP/ef.err"; then
+    tail -3 "$TUTEUR_TMP/ef.err" >&2
+    echo "tuteur: $f: the flake's pot-kits doesn't evaluate (above); left as it is" >&2
+    return 0
+  fi
+  # "" when the kits declare no recipe: no file, as with a pot that gives none
+  if [ ! -s "$want" ]; then
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      echo "tuteur: $f: this flake's pot-kits gives an empty exportsFacts (no kit declares a recipe); left as it is" >&2
+    fi
+    return 0
+  fi
+  if [ -L "$f" ]; then
+    echo "tuteur: $f is a symbolic link; tuteur writes only a file there: remove it, then tuteur sync" >&2
+    return 1
+  fi
+  [ -f "$f" ] && cmp -s -- "$want" "$f" && return 0
+  if [ -n "${POT:-}" ]; then
+    echo "tuteur: $f is stale: run tuteur sync on the host (the patterns folder is read-only in a run)" >&2
+    return 0
+  fi
+  tmp=$(mktemp "$PATTERNS/.tuteur-XXXXXX") || return 1
+  if ! { cp -- "$want" "$tmp" && mv -fT -- "$tmp" "$f"; }; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  git add -- "$f" 2>/dev/null || true
+  echo "tuteur: wrote $f"
 }
 
 # write_file PATH TEXT: TEXT and a newline into PATH, never through a link (F3): a temporary file beside it, moved over

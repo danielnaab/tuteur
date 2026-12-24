@@ -108,7 +108,7 @@ before 0.2.1, is read through 0.x.
 | Provider outputs | Each pattern's `pattern.nix`, called once per system. Its `tools` become `packages.<system>.tools`, one environment; its checks become `checks.<system>.<pattern>-<name>`. |
 | Patterns folder | `<dir>/`, where `dir` is a `mkFlake` argument, default `.patterns`, beside `flake.nix`. |
 | tuteur's pin | The flake input named `tuteur` (else `graft`). |
-| Kit | A provider's `pattern.nix` and `perSystem` can return `kit`. With `inputs.pot`, mkFlake passes them to `inputs.pot.lib.pot.kitsFor`, which writes the workspace's kits and tools as `packages.<system>.pot-kits`; `pot` builds it with `path:`. Each declared command becomes a wrapper in `tools`, which runs it in pot under its own policy, and the kits' `recipes` become `<dir>/kits.just`. |
+| Kit | A provider's `pattern.nix` and `perSystem` can return `kit`. With `inputs.pot`, mkFlake passes them to `inputs.pot.lib.pot.kitsFor`, which writes the workspace's kits and tools as `packages.<system>.pot-kits`; `pot` builds it with `path:`. Each declared command becomes a wrapper in `tools`, which runs it in pot under its own policy, and the kits' `recipes` become `<dir>/kits.just`, and, from pot 0.15.0, `<dir>/exports.facts.json` (the same recipes as facts, for readers that cannot evaluate Nix). |
 
 Nix and git see a pattern differently, and one difference matters every day: a git flake's build reads a pattern
 at its **committed** gitlink while the rest of your tree is clean, and from your working tree once any tracked
