@@ -2091,8 +2091,7 @@ EOF
 }
 
 # facts: exports.facts.json, a copy of pot-kits' exportsFacts (pot 0.15.0, contract exports/1), written and compared
-# like kits.just. No pot tuteur's tests pin has the attribute, so potfacts is the test pot with kitsFor's result
-# carrying an exportsFacts passthru: facts.json's bytes (no final newline), changed by editing it and relocking pot.
+# like kits.just. potfacts is the test pot with kitsFor's result carrying an exportsFacts passthru of its own: facts.json's bytes (no final newline), changed by editing it and relocking pot.
 # facts_want: the current directory's exportsFacts, the bytes nix eval --raw gives, into $work/facts-want (a $(...)
 # would drop a final newline)
 facts_want() { nix eval --raw ".#packages.$sys.pot-kits.exportsFacts" > "$work/facts-want"; }
@@ -2215,13 +2214,35 @@ EOF
   refuse "says nothing of exports.facts.json" holds "exports.facts.json"
   ran "facts: check, kits.just not wanted" g check
 
-  # a pot before 0.15.0 (the test pot itself): kits.just, no exports.facts.json, and nothing said of it. Once
-  # dev/flake.nix's pot gives exportsFacts (0.15.0), this case needs a fake pot without it: the refusal below says so
-  local c0=$work/fc0
-  consumer "$c0" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pot")" && cd "$c0"
+  # the test pot itself (0.15.0): its pot-kits gives exportsFacts, a string ("" here: kf's kits declare no recipe,
+  # and mkFlake's own recipes are not exports), so sync and check agree on it
+  local cr=$work/fcr
+  consumer "$cr" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pot")" && cd "$cr"
   printf 'import? ".patterns/kits.just"\n' > justfile
   by_hand kf && commit init && quiet nix flake lock && commit lock
-  refused "facts: the test pot's pot-kits has no exportsFacts" nix eval --raw ".#packages.$sys.pot-kits.exportsFacts"
+  ran "facts: the test pot's pot-kits has exportsFacts" nix eval --json ".#packages.$sys.pot-kits.exportsFacts"
+  expect "a string" jq -e 'type == "string"' <<<"$out"
+  ran "facts: sync, the test pot" g sync
+  commit realpot
+  ran "facts: check, the test pot" g check
+
+  # a pot before 0.15.0: kits.just, no exports.facts.json, and nothing said of it. potnone is the test pot with
+  # kitsFor's result lacking the exportsFacts passthru
+  local pn=$work/potnone c0=$work/fc0
+  mkdir -p "$pn" && cat > "$pn/flake.nix" <<EOF
+{
+  inputs.pot.url = "path:$pot";
+  outputs = { pot, ... }: pot // {
+    lib = pot.lib // { pot = pot.lib.pot // {
+      kitsFor = a: (pot.lib.pot.kitsFor a).overrideAttrs (o: { passthru = removeAttrs (o.passthru or { }) [ "exportsFacts" ]; });
+    }; };
+  };
+}
+EOF
+  consumer "$c0" "$(printf '  inputs.self.submodules = true;\n  inputs.tuteur.url = "path:%s";\n  inputs.pot.url = "path:%s";\n  outputs = inputs: inputs.tuteur.lib.mkFlake { inherit inputs; };' "$tuteur" "$pn")" && cd "$c0"
+  printf 'import? ".patterns/kits.just"\n' > justfile
+  by_hand kf && commit init && quiet nix flake lock && commit lock
+  refused "facts: the fake pot's pot-kits has no exportsFacts" nix eval --raw ".#packages.$sys.pot-kits.exportsFacts"
   ran "facts: sync, a pot without exportsFacts" g sync
   expect "writes kits.just" holds "tuteur: wrote .patterns/kits.just"
   expect "and no exports.facts.json" test ! -e "$f"
