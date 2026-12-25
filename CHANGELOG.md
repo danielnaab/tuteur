@@ -22,6 +22,11 @@
   ([exports.facts.json](docs/reference/files.md#exportsfactsjson)). `upgrade` that moves tuteur itself to this
   version runs the older tuteur's step, which writes no `exports.facts.json`: run `tuteur sync` after it.
 
+### Changed
+
+- **The pot tuteur suggests is v0.15.0** (was v0.3.0), the first that gives `exportsFacts`: the template, the
+  welcome text, mkFlake's message for a kit without `inputs.pot`, the README and the guides.
+
 ## v0.6.2 - 2026-12-11
 
 ### Fixed

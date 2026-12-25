@@ -35,7 +35,7 @@
       mkFlake = import ./lib/mk-flake.nix { inherit nixpkgs systems cli; };
       # an output that went to pot's flake (github:danielnaab/pot) with graft v2's split: an error naming where
       moved = name: there: throw ("tuteur: ${name} is pot's, not tuteur's (tuteur re-exports nothing of pot's): "
-        + "take pot as an input of its own, inputs.pot.url = \"github:danielnaab/pot/v0.3.0\";, and use ${there}");
+        + "take pot as an input of its own, inputs.pot.url = \"github:danielnaab/pot/v0.15.0\";, and use ${there}");
     in
     {
       lib.mkFlake = mkFlake;
