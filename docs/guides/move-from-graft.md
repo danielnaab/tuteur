@@ -33,7 +33,7 @@ steps ([below](#then-tuteur-030)): 0.3.0 no longer reads graft's names, so a gra
 
    ```nix
    inputs.graft.url = "github:danielnaab/tuteur/v0.2.1";
-   inputs.pot.url = "github:danielnaab/pot/v0.3.0";     # only where agents or kit commands run under pot
+   inputs.pot.url = "github:danielnaab/pot/v0.15.0";     # only where agents or kit commands run under pot
    ```
 
    A `git+https://…/graft?ref=refs/tags/vX&exportIgnore=1` URL becomes

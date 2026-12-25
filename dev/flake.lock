@@ -36,16 +36,16 @@
     "pot": {
       "flake": false,
       "locked": {
-        "lastModified": 1795805239,
-        "narHash": "sha256-tvPrbKysyMz/eJGmllFbG8mefsBEqvc00j0Zqhq237I=",
+        "lastModified": 1798154859,
+        "narHash": "sha256-BIU8WXQ+ktI2i1vrwni0+hK4DTZTMEWnGRN+XknNKoU=",
         "owner": "danielnaab",
         "repo": "pot",
-        "rev": "241cd0f094da1b72a19c453c20a27c167168e824",
+        "rev": "b531894d987fc88bf90e01371f5bb9550d166d8a",
         "type": "github"
       },
       "original": {
         "owner": "danielnaab",
-        "ref": "v0.3.0",
+        "ref": "v0.15.0",
         "repo": "pot",
         "type": "github"
       }

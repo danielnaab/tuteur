@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.7.0 - 2026-12-24
+
+### Upgrading
+
+- With pot 0.15.0 or later, in a repository that uses `kits.just` and whose kits declare a recipe, `tuteur check`
+  fails until `.patterns/exports.facts.json` is written: run `tuteur upgrade tuteur@v0.7.0`, then `tuteur sync`, and
+  commit the file. An `upgrade` that moves tuteur itself to this version runs the
+  older tuteur's step, which does not write it. With an older pot nothing changes.
 
 ### Added
 
@@ -14,6 +21,11 @@
   With no `pot-kits` (no `inputs.pot`), check fails on a file that is there, as on a `kits.just`
   ([exports.facts.json](docs/reference/files.md#exportsfactsjson)). `upgrade` that moves tuteur itself to this
   version runs the older tuteur's step, which writes no `exports.facts.json`: run `tuteur sync` after it.
+
+### Changed
+
+- **The pot tuteur suggests is v0.15.0** (was v0.3.0), the first that gives `exportsFacts`: the template, the
+  welcome text, mkFlake's message for a kit without `inputs.pot`, the README and the guides.
 
 ## v0.6.2 - 2026-12-11
 

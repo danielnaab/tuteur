@@ -228,7 +228,7 @@ let
       warnKits = x: if kitUnits == { } then x
         else lib.warn ("tuteur: ${lib.concatMapStringsSep ", " kitFile (lib.attrNames kitUnits)} declare${lib.optionalString (lib.length (lib.attrNames kitUnits) == 1) "s"} a kit for pot, "
           + "but this flake has no inputs.pot: no packages.<system>.pot-kits, so no run applies ${if lib.length (lib.attrNames kitUnits) == 1 then "it" else "them"}; "
-          + "add inputs.pot.url = \"github:danielnaab/pot/v0.3.0\"; to use pot") x;
+          + "add inputs.pot.url = \"github:danielnaab/pot/v0.15.0\"; to use pot") x;
       potKits = ok (kitsFor {
         inherit pkgs;
         self = kitUnits.self or null;
